@@ -16,6 +16,9 @@
                                      account import <slug> --email <e> [--plan owner]
                                      account link <email>
                                      mail test <to>
+                                     backup-config [--base TOML] [--out FILE]
+                                     backup-retire --config TOML --backups-root DIR ...
+                                     meter-rollup [--older-than-days N] [--vacuum]
 
 The data root is ``--root`` or ``$BOONYARDNN_DATA_ROOT`` — never a silent default,
 because these commands create 0700 directories. ``$BOONYARDNN_PUBLIC_BASE`` is the
@@ -25,7 +28,9 @@ router's public URL (what ``key add`` prints and what the dashboard shows);
 is how many confirmation mails the signup form may send per rolling day, all addresses
 together (default 10).
 
-Exit codes mirror the package: 0 ok; 1 not found; 2 usage / validation. All
+Exit codes mirror the package: 0 ok; 1 not found; 2 usage / validation; and 3 for a
+housekeeping run that finished but could not do all of its work (``meter-rollup`` with
+a meter it could not open), so the timer that ran it shows as failed. All
 human-facing output lives here; the library modules never print. The raw key is
 printed by ``key add`` exactly once and by nothing else; ``account link`` prints a
 one-time sign-in link, once, for the hour the mailer is down.
@@ -36,7 +41,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, adapter, provisioner
+from . import __version__, adapter, provisioner, upkeep
 from .accounts import DEFAULT_FOUNDER_SEATS, SIGNUP_DAILY_CAP, AccountError, Accounts
 from .mailer import MailError, mailer_from_env
 from .registry import NotFoundError, Registry, RegistryError
@@ -46,6 +51,7 @@ from .web import DEFAULT_WEB_PORT, PREFIX, WebApp, serve_web
 EXIT_OK = 0
 EXIT_NOT_FOUND = 1
 EXIT_USAGE = 2
+EXIT_PARTIAL = 3
 
 ENV_ROOT = "BOONYARDNN_DATA_ROOT"
 ENV_PUBLIC_BASE = "BOONYARDNN_PUBLIC_BASE"
@@ -326,6 +332,56 @@ def cmd_backup_config(args) -> int:
     return EXIT_OK
 
 
+def cmd_backup_retire(args) -> int:
+    report = upkeep.retire_bundles(
+        args.config, args.backups_root, args.within_days, dry_run=args.dry_run
+    )
+    verb = "would delete" if report["dry_run"] else "deleted"
+    print(
+        f"{report['live']} live nodes in {args.config}; bundles of any other node are "
+        f"retired once older than {report['cutoff']}"
+    )
+    for skip in report["skipped"]:
+        print(f"skipped {skip['root']}: {skip['why']}")
+    for row in report["retired"]:
+        tail = ""
+        if row["removed_dir"]:
+            tail = ", directory would go" if report["dry_run"] else ", directory removed"
+        if row["foreign"]:
+            tail += f", {row['foreign']} file(s) that are not bundles left alone"
+        print(
+            f"{row['root']}/{row['dir']}: {verb} {row['deleted']}, kept {row['kept']} "
+            f"(not old enough yet){tail}"
+        )
+    if not report["retired"]:
+        print("no bundle directory belongs to a node that is gone")
+    return EXIT_OK
+
+
+def cmd_meter_rollup(args) -> int:
+    reg = _registry(args)
+    rows = upkeep.rollup_meters(reg.root, args.older_than_days, vacuum=args.vacuum)
+    failed = [r for r in rows if r["error"]]
+    for row in rows:
+        if row["error"]:
+            print(f"{row['meter']}: FAILED: {row['error']}", file=sys.stderr)
+        elif row["moved"] or row["reclaimed"]:
+            given_back = (
+                f", {row['reclaimed'] / 1048576:.1f} MB given back" if row["reclaimed"] else ""
+            )
+            print(
+                f"{row['meter']}: folded {row['moved']} read rows of {row['entries']} "
+                f"entries (older than {row['cutoff']}){given_back}"
+            )
+    moved = sum(r["moved"] for r in rows)
+    reclaimed = sum(r["reclaimed"] for r in rows)
+    print(
+        f"{len(rows)} meters under {reg.root}: {moved} read rows folded into counts, "
+        f"{reclaimed / 1048576:.1f} MB given back, {len(failed)} failed"
+    )
+    return EXIT_PARTIAL if failed else EXIT_OK
+
+
 def cmd_mail(args) -> int:
     if args.mail_cmd == "test":
         mailer = mailer_from_env()
@@ -433,6 +489,45 @@ def build_parser() -> argparse.ArgumentParser:
         "to be here. Refused if it is not one of the nodes emitted.",
     )
     p.set_defaults(func=cmd_backup_config)
+
+    p = sub.add_parser(
+        "backup-retire",
+        help="delete old bundles of nodes that are no longer in the nightly's config",
+    )
+    p.add_argument("--config", required=True, help="the generated [nodes] TOML (backup-config)")
+    p.add_argument(
+        "--backups-root",
+        action="append",
+        required=True,
+        help="a directory of per-node bundle directories; repeat for the mirror",
+    )
+    p.add_argument(
+        "--within-days",
+        type=int,
+        default=upkeep.BUNDLE_RETIRE_WITHIN_DAYS,
+        help="the promise: a removed node's last bundle is gone within this many days "
+        f"(default {upkeep.BUNDLE_RETIRE_WITHIN_DAYS}, the privacy page's figure)",
+    )
+    p.add_argument("--dry-run", action="store_true", help="report only; touch nothing")
+    p.set_defaults(func=cmd_backup_retire)
+
+    p = sub.add_parser(
+        "meter-rollup",
+        help="fold old read-heat rows into counts, for every meter under the data root",
+    )
+    p.add_argument(
+        "--older-than-days",
+        type=int,
+        default=upkeep.HEAT_RETENTION_DAYS,
+        help="keep per-read rows this long "
+        f"(default {upkeep.HEAT_RETENTION_DAYS}, the privacy page's figure)",
+    )
+    p.add_argument(
+        "--vacuum",
+        action="store_true",
+        help="give freed space back to the disk when a meter is mostly empty afterwards",
+    )
+    p.set_defaults(func=cmd_meter_rollup)
 
     p = sub.add_parser(
         "mail", help="mail test <to> — send one message through the configured sender"

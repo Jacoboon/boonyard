@@ -55,6 +55,8 @@ class HelpTests(unittest.TestCase):
                 "account",
                 "mail",
                 "backup-config",
+                "backup-retire",
+                "meter-rollup",
             },
         )
         for name, sub in top.items():

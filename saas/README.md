@@ -38,6 +38,13 @@ and the front desk around the substrate.
 - **Backups** — `python -m boonyardnn backup-config --base /etc/boonyard/umbrella.toml`
   emits the `[nodes]` table the nightly `backup_walls.py` reads: the six walls plus every
   hosted node, keyed `user__node`, discovered from the registry at run time.
+- **Housekeeping** (`upkeep.py`), two commands meant for timers:
+  `python -m boonyardnn meter-rollup --vacuum` folds read-heat rows older than 60 days
+  into per-entry counts for every meter under the data root (ADR-0013's roll-up, which
+  nothing ran before; one polling seat grew an 877 MB meter beside a 6.6 MB wall), and
+  `python -m boonyardnn backup-retire --config <generated toml> --backups-root <dir>`
+  deletes the bundles of nodes that have left the nightly's config, so a removed node's
+  last copy is gone within 7 days. Both figures are constants the privacy page prints.
 
 Not here: billing, teams, `_aggregate` (Phase 3).
 

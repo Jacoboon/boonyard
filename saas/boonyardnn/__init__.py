@@ -15,10 +15,13 @@
 * the **node browser** at ``/app/nodes/{slug}`` (arch 07's single-node view: read,
   write as the human seat, retag, export, tombstone a node — never edit or delete
   an entry), ADR-0008's per-key **rate limits** and the Free **entry cap** in the
-  router, and ``backup-config`` so hosted nodes ride the nightly backup.
+  router, and ``backup-config`` so hosted nodes ride the nightly backup;
+* **housekeeping** (``upkeep.py``): ``meter-rollup`` folds old read-heat rows into
+  counts and ``backup-retire`` deletes the bundles of nodes that are gone, each on a
+  timer, each quoting the same number the privacy page prints.
 
 No billing, no ``_aggregate``, no teams — Phase 3. ``adapter.py`` is
 the only module that imports ``boonyard``.
 """
 
-__version__ = "0.4.0.dev0"
+__version__ = "0.5.0.dev0"

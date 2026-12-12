@@ -48,7 +48,10 @@ class LegalTextTests(unittest.TestCase):
         # it does not have. It is inverted rather than deleted, so the pair still pins the
         # page to exactly one of the two states and never to neither or both.
         self.assertNotIn("is not yet encrypted", PRIVACY_HTML)
-        self.assertIn("rolled up to counts after 180 days", PRIVACY_HTML)
+        # 2026-12-11: the figure is no longer typed on the page. It is upkeep.py's
+        # HEAT_RETENTION_DAYS, the same constant the roll-up timer defaults to
+        # (tests/test_upkeep.py pins the pair); 180 was true only while nothing ran it.
+        self.assertIn("rolled up to counts after 60 days", PRIVACY_HTML)
         self.assertIn("one hour", PRIVACY_HTML)
         self.assertIn("holding area", PRIVACY_HTML)
 

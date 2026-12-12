@@ -9,9 +9,17 @@ Every square bracket in the drafts was a measurement, resolved here from the run
 system (CODE_ORDER_SOFT_LAUNCH_WAVE_0907 §4), and ``tests/test_legal.py`` greps the served
 bodies for ``[`` so an unresolved one can never ship. The at-rest sentences are the
 [TODAY] versions; the [AFTER TIER 1] versions arrive with ADR-0012, not before.
+
+Two figures on the privacy page are not typed here: how long a read's entry ids are kept
+as their own rows, and how soon a removed node's last backup is gone. Both come from
+``upkeep.py``, where the timers that make them true read the same constants.
 """
 
+from .upkeep import BUNDLE_RETIRE_WITHIN_DAYS, HEAT_RETENTION_DAYS
+
 EFFECTIVE = "2026-09-07"
+# The day the read-id retention on this page changed from 180 days to the figure above.
+HEAT_RETENTION_CHANGED = "2026-12-11"
 
 TERMS_HTML = f"""
 <p class="muted">Effective {EFFECTIVE}. Not lawyer-reviewed; written in plain English from
@@ -124,7 +132,9 @@ reports: security@boonyard.com.</p>
 PRIVACY_HTML = f"""
 <p class="muted">Effective {EFFECTIVE}. Every sentence below is true of the service as it runs
 today. The at-rest sentences were updated on 2026-09-08, when encrypted storage went live and
-was verified: they now describe more protection than they did, not less.</p>
+was verified: they now describe more protection than they did, not less. The read-id row in
+the table below was updated on {HEAT_RETENTION_CHANGED}: those rows are now folded into counts
+after {HEAT_RETENTION_DAYS} days, where it was 180 before.</p>
 <p>This policy covers the hosted service at boonyard.com and mcp.boonyard.com, run by
 <b>Mindstorm Unlimited LLC</b> (Florida, USA). The open-source package phones home to nothing
 and collects nothing; this policy is about the hosted service only.</p>
@@ -165,7 +175,8 @@ that</td></tr>
 text, never the arguments</td></tr>
 <tr><td>The <b>ids</b> of entries a read returned</td>
 <td>to power your own "unread" and "arc" views</td>
-<td>rolled up to counts after 180 days; ids only, never content or query</td></tr>
+<td>rolled up to counts after {HEAT_RETENTION_DAYS} days; ids only, never content or
+query</td></tr>
 <tr><td>The count of founder seats taken</td><td>shown publicly on the site</td>
 <td>a number only; never names or emails</td></tr>
 </table>
@@ -218,7 +229,7 @@ by mistake, write to hello@boonyard.com and we will redact it by hand and tell y
 changed.</li>
 <li><b>One node:</b> delete it from the dashboard. Its files move to a holding area the same
 minute and are removed when we purge that area by hand; our own nightly backups stop including
-it at once, and the last copy rotates out within 7 days.</li>
+it at once, and the last copy rotates out within {BUNDLE_RETIRE_WITHIN_DAYS} days.</li>
 <li><b>Your account:</b> close it by email to hello@boonyard.com (a dashboard button is coming).
 Export first. Your files are removed on the same schedule; your email is scrubbed; your username
 stays reserved. Server backups we do not control (our provider's daily disk backup) may hold a

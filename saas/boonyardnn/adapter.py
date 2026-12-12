@@ -25,6 +25,7 @@ import boonyard
 from boonyard.db import init_db
 from boonyard.export import export_bundle, import_bundle
 from boonyard.mcp import _JSONRPC_CODE, TOOL_DEFS, MCPServer, _jsonrpc_error
+from boonyard.meter import rollup as _meter_rollup
 from boonyard.profile import load_profile
 from boonyard.profile_change import ProfileConflict as ProfileConflict  # re-export
 from boonyard.profile_change import add_seat as add_seat  # re-export: a pure text edit
@@ -77,6 +78,19 @@ def entry_count(db_path: str | Path) -> int:
         entry_count("node/journal.db")  # -> 99
     """
     return node_info(db_path=db_path)["entry_count"]
+
+
+def meter_rollup(meter_path: str | Path, older_than_days: int, *, today=None) -> dict:
+    """Fold one meter's read-heat rows older than the window into per-entry counts.
+
+    The package's own ``meter.rollup`` (ADR-0013 §2a): the counts and each entry's
+    newest read survive, only the per-read rows go. Returns ``{"moved", "entries",
+    "cutoff"}``. ``today`` pins the date for a test.
+
+    Example:
+        meter_rollup("…/meter.db", 30)  # -> {"moved": 4120, "entries": 388, "cutoff": "…"}
+    """
+    return _meter_rollup(meter_path, older_than_days, today=today)
 
 
 def starter_profile_toml(node_name: str) -> str:
