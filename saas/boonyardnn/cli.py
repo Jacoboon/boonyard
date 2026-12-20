@@ -16,6 +16,7 @@
                                      account import <slug> --email <e> [--plan owner]
                                      account link <email>
                                      mail test <to>
+                                     billing status | mirror | reconcile
                                      backup-config [--base TOML] [--out FILE]
                                      backup-retire --config TOML --backups-root DIR ...
                                      meter-rollup [--older-than-days N] [--vacuum]
@@ -26,7 +27,8 @@ router's public URL (what ``key add`` prints and what the dashboard shows);
 ``$BOONYARDNN_WEB_BASE`` is the app's (the links in mail). Mail: ``$BOONYARDNN_MAIL``
 = ``agentmail`` | ``log`` | ``none`` (see ``mailer.py``). ``$BOONYARDNN_SIGNUP_DAILY_CAP``
 is how many confirmation mails the signup form may send per rolling day, all addresses
-together (default 10).
+together (default 10). Billing is off until ``$STRIPE_API_KEY`` is set (see ``billing.py``
+for the other four names); ``billing mirror`` needs no key at all.
 
 Exit codes mirror the package: 0 ok; 1 not found; 2 usage / validation; and 3 for a
 housekeeping run that finished but could not do all of its work (``meter-rollup`` with
@@ -43,6 +45,13 @@ from pathlib import Path
 
 from . import __version__, adapter, provisioner, upkeep
 from .accounts import DEFAULT_FOUNDER_SEATS, SIGNUP_DAILY_CAP, AccountError, Accounts
+from .billing import (
+    BillingError,
+    billing_from_env,
+    config_from_env,
+    mirror_all,
+    mirror_entitlement,
+)
 from .mailer import MailError, mailer_from_env
 from .registry import NotFoundError, Registry, RegistryError
 from .router import DEFAULT_HOST, DEFAULT_PORT, serve
@@ -250,12 +259,14 @@ def cmd_serve_web(args) -> int:
     reg = _registry(args)
     acc = _accounts(args)
     mailer = mailer_from_env()
-    app = WebApp(reg, acc, mailer, web_base=_web_base(), mcp_base=_public_base())
+    billing = billing_from_env(acc, reg, web_base=_web_base())
+    app = WebApp(reg, acc, mailer, web_base=_web_base(), mcp_base=_public_base(), billing=billing)
     founders = acc.founders()
     print(
         f"serving boonyardnn web {__version__} on {args.host}:{args.port}{PREFIX} -- "
         f"root {reg.root}, mail {type(mailer).__name__}, "
         f"founders {founders['taken']}/{founders['seats']}, "
+        f"billing {_billing_word(billing.config if billing else None)}, "
         f"links {app.web_base}{PREFIX}, mcp {app.mcp_base}",
         flush=True,
     )
@@ -298,7 +309,7 @@ def cmd_account(args) -> int:
         if reg.get_user(args.slug) is None:
             raise NotFoundError(f"no registry user {args.slug!r} — import is for provisioned users")
         account = acc.import_user(args.slug, args.email, plan=args.plan)
-        provisioner.set_plan(reg, args.slug, account.plan)
+        mirror_entitlement(reg, account, acc.now())
         print(f"imported {account.slug} as {account.plan} ({account.account_id})")
         return EXIT_OK
     if args.account_cmd == "link":
@@ -380,6 +391,47 @@ def cmd_meter_rollup(args) -> int:
         f"{reclaimed / 1048576:.1f} MB given back, {len(failed)} failed"
     )
     return EXIT_PARTIAL if failed else EXIT_OK
+
+
+def _billing_word(config) -> str:
+    if config is None:
+        return "off"
+    mode = "sandbox" if config.sandbox else "LIVE"
+    who = "everyone" if config.only is None else ",".join(sorted(config.only))
+    return f"{mode} (open to {who})"
+
+
+def cmd_billing(args) -> int:
+    reg = _registry(args)
+    acc = _accounts(args)
+    if args.billing_cmd == "status":
+        config = config_from_env()
+        print(f"billing: {_billing_word(config)}")
+        if config is not None:
+            print(f"  monthly price {config.price_monthly}, annual price {config.price_annual}")
+            print(f"  founders' coupon {config.founder_coupon or '(none set)'}")
+            print(f"  api version {config.api_version}")
+        print(f"  accounts holding a subscription: {len(acc.list_subscribed())}")
+        return EXIT_OK
+    if args.billing_cmd == "mirror":
+        print(f"mirrored the current tier of {mirror_all(reg, acc)} accounts into the registry")
+        return EXIT_OK
+    if args.billing_cmd == "reconcile":
+        billing = billing_from_env(acc, reg, web_base=_web_base())
+        if billing is None:
+            print(f"billing is off; mirrored the current tier of {mirror_all(reg, acc)} accounts")
+            return EXIT_OK
+        report = billing.reconcile()
+        for line in report["errors"]:
+            print(f"FAILED: {line}", file=sys.stderr)
+        changed = ", ".join(report["changed"]) or "none"
+        print(
+            f"{report['checked']} subscriptions checked against Stripe; corrected: {changed}; "
+            f"{report['unknown']} belong to no account here; {report['mirrored']} tiers "
+            f"mirrored; {len(report['errors'])} failed"
+        )
+        return EXIT_PARTIAL if report["errors"] else EXIT_OK
+    return EXIT_USAGE
 
 
 def cmd_mail(args) -> int:
@@ -537,6 +589,18 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("to")
     p.set_defaults(func=cmd_mail)
 
+    p = sub.add_parser("billing", help="billing status | mirror | reconcile (Stripe; ADR-0011)")
+    bs = p.add_subparsers(dest="billing_cmd", required=True)
+    bs.add_parser("status", help="is billing configured, in which mode, open to whom")
+    bs.add_parser(
+        "mirror", help="write every account's current tier into the registry (no Stripe needed)"
+    )
+    bs.add_parser(
+        "reconcile",
+        help="the nightly: correct local subscription state toward Stripe, then mirror",
+    )
+    p.set_defaults(func=cmd_billing)
+
     return parser
 
 
@@ -549,7 +613,15 @@ def main(argv: list[str] | None = None) -> int:
     except NotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_NOT_FOUND
-    except (_Usage, RegistryError, AccountError, MailError, ValueError, OSError) as exc:
+    except (
+        _Usage,
+        RegistryError,
+        AccountError,
+        MailError,
+        BillingError,
+        ValueError,
+        OSError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
 

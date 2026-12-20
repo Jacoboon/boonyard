@@ -29,6 +29,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__, adapter
@@ -54,8 +55,35 @@ FREE_ENTRY_CAP = 10_000
 
 
 def tier_of(plan: str | None) -> str:
-    """``"pro"`` for founder/owner/pro/team, else ``"free"``."""
+    """``"pro"`` for founder/owner/pro/team, else ``"free"``.
+
+    The answer for a registry record that predates the mirrored tier, and nothing else:
+    a plan name cannot say that a founder's year is over. :func:`tier_now` is what the
+    router calls.
+
+    Example:
+        tier_of("founder")  # -> "pro"
+    """
     return "pro" if plan in PRO_PLANS else "free"
+
+
+def tier_now(user, now: datetime) -> str:
+    """The user's tier at ``now``, read from the registry mirror (ADR-0011 §1).
+
+    The mirror holds the accounts store's answer and when it lapses; this only compares
+    a timestamp. It never re-derives a tier from the plan's rules, which is the mistake
+    the ADR exists to prevent.
+
+    Example:
+        tier_now(user, datetime.now(UTC))  # -> "free" | "pro"
+    """
+    if user.tier is None:
+        return tier_of(user.plan)
+    if user.tier != "pro":
+        return "free"
+    if user.tier_until and now >= datetime.fromisoformat(user.tier_until):
+        return "free"
+    return "pro"
 
 
 class RateLimiter:
@@ -121,9 +149,11 @@ class Router:
         limits: dict[str, tuple[int, int]] | None = None,
         burst: int = BURST,
         entry_cap: int = FREE_ENTRY_CAP,
+        now: Callable[[], datetime] | None = None,
     ):
         self._registry = registry
         self._clock = clock
+        self._now = now or (lambda: datetime.now(UTC))
         self._started = clock()
         self._limits = dict(RATE_LIMITS if limits is None else limits)
         self._limiter = RateLimiter(burst=burst, clock=clock)
@@ -282,11 +312,10 @@ class Router:
         params = request.get("params") or {}
         tool = str(params.get("name") or "") if request.get("method") == "tools/call" else ""
         kind = "write" if tool in WRITE_TOOLS else "read"
-        # ADR-0011 §1 is the one authority for tier. Its `effective_tier(account, now)`
-        # is not implemented yet (billing is not built), and `tier_of` is the single
-        # function every reader here calls — so this calls it rather than re-deriving a
-        # tier locally, which is the rule the ADR actually exists to enforce.
-        tier = tier_of(user.plan)
+        # ADR-0011 §1: the accounts store is the one authority for tier
+        # (accounts.entitlement); the registry mirrors its answer and this reads the
+        # mirror. Nothing here derives a tier from a plan's rules.
+        tier = tier_now(user, self._now())
         writes, reads = self._limits.get(tier, self._limits["free"])
         # ADR-0014 §7: an ACCOUNT key's bucket is the account, so minting more keys
         # cannot multiply a tier's ceiling. Per-node keys keep ADR-0008's per-key bucket.

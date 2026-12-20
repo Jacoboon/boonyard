@@ -20,8 +20,9 @@
   counts and ``backup-retire`` deletes the bundles of nodes that are gone, each on a
   timer, each quoting the same number the privacy page prints.
 
-No billing, no ``_aggregate``, no teams — Phase 3. ``adapter.py`` is
-the only module that imports ``boonyard``.
+``billing.py`` is Stripe (ADR-0011): hosted Checkout, the customer portal, the webhook
+and the nightly reconciliation, off until a key is configured. No ``_aggregate``, no
+teams — Phase 3. ``adapter.py`` is the only module that imports ``boonyard``.
 """
 
-__version__ = "0.5.0.dev0"
+__version__ = "0.6.0.dev0"

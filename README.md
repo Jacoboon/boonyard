@@ -7,8 +7,9 @@
 runtime dependencies, 418 tests — and has been running six live nodes in daily production
 use since 2026-07-18. The hosted service at `boonyard.com` is open: public signup, the
 dashboard and the node browser all run, and every one of those six nodes now answers
-through a single account-scoped MCP connector. Billing is designed
-([ADR-0011](docs/adr/0011-billing-prices-and-founders.md)) but not wired.
+through a single account-scoped MCP connector. Billing is built
+([ADR-0011](docs/adr/0011-billing-prices-and-founders.md)) and switched off: the hosted
+service has no Stripe key yet, so nothing can be bought.
 See [Status detail](#status-detail).
 
 Read [CHARTER.md](CHARTER.md) for the soul, [docs/adr/](docs/adr/) for the locked decisions,
@@ -185,9 +186,10 @@ thing this product wants to not be.
   [ADR-0007](docs/adr/0007-multi-tenant-storage-layout.md) and
   [ADR-0008](docs/adr/0008-mcp-routing-and-auth.md)) run on the droplet at `mcp.boonyard.com`,
   serving user zero since 2026-09-06. **Public signup, the dashboard and the node browser
-  are live** at `boonyard.com/app`. Billing is designed
+  are live** at `boonyard.com/app`. Billing is built
   ([ADR-0011](docs/adr/0011-billing-prices-and-founders.md): $8/month or $80/year, the first
-  twenty accounts free for a year) but Stripe is not wired. The self-hosted path is complete
+  twenty accounts free for a year) and stays off until a Stripe key is configured. The
+  self-hosted path is complete
   and unchanged.
 - **The account door** ([ADR-0014](docs/adr/0014-account-scoped-access.md)) — one connector
   per account at `https://mcp.boonyard.com/{user}` reaching every node the key can see, reads
@@ -196,9 +198,12 @@ thing this product wants to not be.
   `source`. Six live walls were migrated onto it on 2026-09-08 and answer at both that door
   and their own per-node endpoints.
 
-**Designed, not built:**
+**Built, switched off:**
 
-- Billing. Prices and the founder terms are decided; no payment path exists yet.
+- Billing. Stripe's hosted Checkout and customer portal, the webhook and a nightly
+  reconciliation are in `saas/boonyardnn/billing.py`, tested against a fake Stripe. One
+  function decides what an account gets, and a founder's free year now ends on its date.
+  No key is configured on the hosted service, so no payment path is open yet.
 
 **Known open items** are listed in [CHANGELOG.md](CHANGELOG.md) under *Known open items* —
 including two real defects in the aggregator worth knowing before you register a node with a

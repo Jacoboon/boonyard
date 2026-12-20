@@ -124,6 +124,11 @@ class User:
     plan: str
     created_at: str
     status: str
+    # The mirrored ANSWER of accounts.entitlement (ADR-0011): what this user gets, and
+    # until when. None on a record written before the mirror carried one; the router then
+    # falls back to the plan name, which is what it did before.
+    tier: str | None = None
+    tier_until: str | None = None
 
 
 @dataclass(frozen=True)
@@ -233,6 +238,8 @@ class Registry:
             plan=meta["plan"],
             created_at=meta["created_at"],
             status=meta["status"],
+            tier=meta.get("tier"),
+            tier_until=meta.get("tier_until"),
         )
 
     @staticmethod
@@ -326,6 +333,26 @@ class Registry:
             if meta is None:
                 raise NotFoundError(f"no user with id {user.user_id!r}")
             meta["plan"] = plan
+            self._write_meta(user.user_id, meta)
+        return self._user_from_meta(meta)
+
+    def set_entitlement(self, user: User, plan: str, tier: str, until: str | None) -> User:
+        """Mirror the account's plan AND what it currently gets (ADR-0011 §1).
+
+        The accounts store decides; this lets the router answer "free or pro?" from
+        ``metadata.json`` alone. ``until`` is the instant the answer lapses to Free, or
+        None, so a mirror nobody refreshed cannot keep an expired account on Pro.
+
+        Example:
+            reg.set_entitlement(user, "founder", "pro", "2027-09-07T03:30:00+00:00").tier
+        """
+        if tier not in ("free", "pro"):
+            raise RegistryError(f"tier {tier!r} is not a tier")
+        with self._lock:
+            user = self.set_plan(user, plan)
+            meta = self._read_meta(user.user_id)
+            meta["tier"] = tier
+            meta["tier_until"] = until
             self._write_meta(user.user_id, meta)
         return self._user_from_meta(meta)
 

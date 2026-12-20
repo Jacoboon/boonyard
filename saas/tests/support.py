@@ -172,6 +172,19 @@ class ServedWeb:
         )
         return self._send(req)
 
+    def post_raw(
+        self, path: str, body: bytes, headers: dict | None = None
+    ) -> tuple[int, dict, bytes]:
+        """POST bytes exactly as given (a webhook's signed body must not be re-encoded).
+
+        Example:
+            web.post_raw("/stripe/webhook", payload, {"Stripe-Signature": header})
+        """
+        req = urllib.request.Request(
+            self.url(path), data=body, method="POST", headers=headers or {}
+        )
+        return self._send(req)
+
     def submit(self, path: str, form: dict, headers: dict | None = None) -> tuple[int, dict, bytes]:
         """Load ``path`` like a browser, then post its form: its own hidden fields (the
         form gate's stamp, a mailed link's token) with ``form`` on top.

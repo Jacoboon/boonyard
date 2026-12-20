@@ -18,6 +18,12 @@ random, stored as sha256, single-use and short-lived.
 Founders (boonyard #113): the first ``founder_seats`` VERIFIED signups get
 ``plan='founder'`` and ``founder_until = verified_at + 365 days``, automatically.
 The count is what the public counter shows.
+
+Billing state (ADR-0011): two Stripe ids, ``plan_until`` (the end of the period a
+subscription has paid for) and ``plan_renews``. This file never talks to Stripe;
+``billing.py`` does, and writes what it learned through :meth:`Accounts.apply_subscription`.
+What an account *gets right now* is decided in exactly one place, :func:`entitlement`,
+and every reader (router, web app, dashboard) asks it or reads its mirrored answer.
 """
 
 import contextlib
@@ -53,6 +59,10 @@ SIGNUP_CAP_WINDOW = timedelta(hours=24)
 PASSWORD_MIN = 10
 PASSWORD_MAX = 256
 _PRIVATE_FILE = 0o600
+# Terms §6: "If a payment fails, your paid limits continue for 7 days while Stripe
+# retries." A renewal is charged at the period's end and confirmed minutes later, so the
+# same seven days are what keeps a paying account from dropping to Free in that gap.
+PAYMENT_GRACE = timedelta(days=7)
 
 DDL = """
 CREATE TABLE IF NOT EXISTS account (
@@ -98,7 +108,26 @@ CREATE TABLE IF NOT EXISTS request_event (
     at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS request_event_ip ON request_event(ip, at);
+CREATE TABLE IF NOT EXISTS stripe_event (
+    event_id    TEXT PRIMARY KEY,
+    type        TEXT NOT NULL,
+    received_at TEXT NOT NULL
+);
 """
+
+# Columns added after the table first shipped. ``CREATE TABLE IF NOT EXISTS`` cannot add
+# a column to a users.db that already exists, so these are applied one by one at start,
+# to a new file and an old one alike: one path, exercised on every boot. ADR-0011 called
+# the three Stripe columns "reserved and empty"; they were never in the schema.
+_ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("stripe_customer_id", "TEXT"),
+    ("stripe_subscription_id", "TEXT"),
+    ("plan_until", "TEXT"),
+    ("plan_renews", "INTEGER NOT NULL DEFAULT 0"),
+)
+_AFTER_COLUMNS = (
+    "CREATE INDEX IF NOT EXISTS account_stripe_customer ON account(stripe_customer_id);"
+)
 
 
 class AccountError(ValueError):
@@ -126,10 +155,65 @@ class Account:
     created_at: str
     last_login_at: str | None
     has_password: bool
+    stripe_customer_id: str | None = None
+    stripe_subscription_id: str | None = None
+    plan_until: str | None = None  # end of the period the subscription has paid for
+    plan_renews: bool = False  # Stripe will try to renew at plan_until
 
     @property
     def verified(self) -> bool:
         return self.verified_at is not None
+
+
+@dataclass(frozen=True)
+class Entitlement:
+    """What an account gets right now: a tier, and when that answer stops being true.
+
+    ``until`` is None when nothing is scheduled to change it (Free, or the owner). It is
+    what lets a mirror of this answer go stale safely: a reader holding ``("pro", until)``
+    knows to treat it as Free once ``until`` has passed, without knowing why.
+    """
+
+    tier: str  # "free" | "pro"
+    until: datetime | None = None
+
+
+def entitlement(account: Account, now: datetime) -> Entitlement:
+    """THE authority for an account's tier (ADR-0011 §1). Nothing else computes one.
+
+    * ``owner`` is Pro and is never billed.
+    * A subscription is Pro until ``plan_until``, plus :data:`PAYMENT_GRACE` while Stripe
+      is still expected to renew it; a subscription set to cancel ends on the day.
+    * A founder is Pro until ``founder_until``; after that, only a subscription keeps it.
+    * Everything else is Free.
+
+    Example:
+        entitlement(founder, now).tier                # -> "pro" (inside the free year)
+        entitlement(founder, now + two_years).tier    # -> "free" (no subscription)
+    """
+    if account.plan == "owner":
+        return Entitlement("pro", None)
+    ends: list[datetime] = []
+    if account.plan_until:
+        paid = datetime.fromisoformat(account.plan_until)
+        if account.plan_renews:
+            paid += PAYMENT_GRACE
+        ends.append(paid)
+    if account.plan == "founder" and account.founder_until:
+        ends.append(datetime.fromisoformat(account.founder_until))
+    live = [end for end in ends if now < end]
+    if not live:
+        return Entitlement("free", None)
+    return Entitlement("pro", max(live))
+
+
+def effective_tier(account: Account, now: datetime) -> str:
+    """``"free"`` or ``"pro"``: ADR-0011's name for :func:`entitlement`'s tier.
+
+    Example:
+        effective_tier(account, acc.now())  # -> "free"
+    """
+    return entitlement(account, now).tier
 
 
 # --------------------------------------------------------------------------
@@ -234,6 +318,11 @@ class Accounts:
         _mkdir_private(self.root / "system")
         with self._connect() as conn:
             conn.executescript(DDL)
+            have = {row["name"] for row in conn.execute("PRAGMA table_info(account)")}
+            for name, decl in _ADDED_COLUMNS:
+                if name not in have:
+                    conn.execute(f"ALTER TABLE account ADD COLUMN {name} {decl}")
+            conn.executescript(_AFTER_COLUMNS)
         try:
             os.chmod(self.path, _PRIVATE_FILE)
         except OSError:
@@ -271,6 +360,10 @@ class Accounts:
             created_at=row["created_at"],
             last_login_at=row["last_login_at"],
             has_password=row["password_hash"] is not None,
+            stripe_customer_id=row["stripe_customer_id"],
+            stripe_subscription_id=row["stripe_subscription_id"],
+            plan_until=row["plan_until"],
+            plan_renews=bool(row["plan_renews"]),
         )
 
     def _one(self, conn: sqlite3.Connection, sql: str, params: tuple) -> Account | None:
@@ -689,6 +782,110 @@ class Accounts:
                 "INSERT INTO request_event (ip, kind, at) VALUES (?, ?, ?)", (ip, kind, _iso(now))
             )
         return True
+
+    # -- billing state (written by billing.py; ADR-0011) ----------------------
+    def get_by_stripe_customer(self, customer_id: str) -> Account | None:
+        """The account a Stripe customer id belongs to, or None.
+
+        Example:
+            acc.get_by_stripe_customer("cus_123")  # -> Account | None
+        """
+        if not customer_id:
+            return None
+        with self._connect() as conn:
+            return self._one(
+                conn, "SELECT * FROM account WHERE stripe_customer_id = ?", (customer_id,)
+            )
+
+    def list_subscribed(self) -> list[Account]:
+        """Every account that holds a Stripe subscription id, oldest first (reconciliation)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM account WHERE stripe_subscription_id IS NOT NULL "
+                "ORDER BY created_at, slug"
+            ).fetchall()
+        return [self._account(r) for r in rows]
+
+    def set_stripe_customer(self, account_id: str, customer_id: str) -> None:
+        """Remember the Stripe customer for an account, so the next checkout reuses it."""
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE account SET stripe_customer_id = ? WHERE account_id = ?",
+                (customer_id, account_id),
+            )
+
+    def apply_subscription(
+        self,
+        account_id: str,
+        *,
+        customer_id: str | None,
+        subscription_id: str | None,
+        plan_until: datetime | None,
+        renews: bool,
+    ) -> Account:
+        """Record what Stripe says about an account's subscription. Returns the account.
+
+        ``subscription_id=None`` means the subscription is over: the id is cleared and a
+        ``pro`` plan goes back to ``free``. ``founder`` and ``owner`` are identity and are
+        never overwritten (ADR-0011 §1): a founder who subscribes stays a founder.
+
+        Example:
+            acc.apply_subscription(a.account_id, customer_id="cus_1", subscription_id="sub_1",
+                                   plan_until=period_end, renews=True).plan   # -> "pro"
+        """
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT plan, stripe_customer_id FROM account WHERE account_id = ?",
+                    (account_id,),
+                ).fetchone()
+                if row is None:
+                    raise AccountError(f"no account {account_id!r}")
+                plan = row["plan"]
+                if plan in ("free", "pro"):
+                    plan = "pro" if subscription_id else "free"
+                conn.execute(
+                    "UPDATE account SET plan = ?, stripe_customer_id = ?, "
+                    "stripe_subscription_id = ?, plan_until = ?, plan_renews = ? "
+                    "WHERE account_id = ?",
+                    (
+                        plan,
+                        customer_id or row["stripe_customer_id"],
+                        subscription_id,
+                        _iso(plan_until) if plan_until else None,
+                        1 if (renews and subscription_id) else 0,
+                        account_id,
+                    ),
+                )
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+        return self.get(account_id)
+
+    def claim_stripe_event(self, event_id: str, event_type: str) -> bool:
+        """True the first time an event id is seen; False for a redelivery.
+
+        Stripe delivers at least once. The claim is taken before the work and handed back
+        with :meth:`release_stripe_event` if the work fails, so a retry is not mistaken
+        for a duplicate.
+
+        Example:
+            acc.claim_stripe_event("evt_1", "invoice.paid")  # -> True, then False
+        """
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO stripe_event (event_id, type, received_at) "
+                "VALUES (?, ?, ?)",
+                (event_id, event_type, _iso(self.now())),
+            )
+            return cur.rowcount == 1
+
+    def release_stripe_event(self, event_id: str) -> None:
+        """Hand back a claim whose handling failed, so Stripe's retry is processed."""
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM stripe_event WHERE event_id = ?", (event_id,))
 
     # -- operator -------------------------------------------------------------
     def import_user(self, slug: str, email: str, *, plan: str = "owner") -> Account:

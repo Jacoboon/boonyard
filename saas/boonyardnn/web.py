@@ -14,6 +14,8 @@ Routes (all under ``/app``):
     POST /nodes               POST /nodes/{slug}/keys POST /keys/{id}/revoke
     GET  /nodes/{slug}/export POST /password
     GET  /founders.json       GET  /privacy           GET /health
+    POST /billing/checkout    POST /billing/portal    GET /billing/done?session_id=…
+    POST /stripe/webhook      (Stripe's signature is the authentication; no session)
 
 Never logs a URL: verification and sign-in links carry their token in the query
 string, so ``log_message`` is a no-op here as in the router, and the nginx location
@@ -36,6 +38,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import NamedTuple
 from urllib.parse import parse_qs, quote, urlencode
@@ -43,12 +46,15 @@ from urllib.parse import parse_qs, quote, urlencode
 from . import __version__, provisioner
 from .accounts import (
     PASSWORD_MIN,
+    PAYMENT_GRACE,
     Account,
     AccountError,
     Accounts,
     SignupCapError,
     TokenError,
+    entitlement,
 )
+from .billing import CYCLES, TRIAL_MIN_LEAD, Billing, BillingError, mirror_entitlement
 from .legal import PRIVACY_HTML, TERMS_HTML
 from .mailer import MailError, login_mail, verify_mail
 from .registry import Registry, RegistryError, SlugError, validate_slug
@@ -58,6 +64,9 @@ COOKIE = "bnys"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_WEB_PORT = 8801
 MAX_BODY = 64 * 1024
+# A Stripe event carries a whole invoice or subscription; they outgrow a form's limit.
+WEBHOOK_MAX_BODY = 512 * 1024
+WEBHOOK_PATH = "/stripe/webhook"
 MAX_LABEL = 64
 FREE_NODE_CAP = 3  # ADR-0007 / arch 07: Free = 3 nodes. Founders are Pro for a year: no cap.
 SESSION_MAX_AGE = 30 * 24 * 3600
@@ -89,6 +98,9 @@ _FLASH = {
     "key-revoked": "Key revoked. Any seat using it is now refused.",
     "password-set": "Password saved. You can sign in with it or with an emailed link.",
     "signed-in": "Signed in.",
+    "plan-updated": "Thank you. Your plan is updated.",
+    "plan-pending": "Stripe has not confirmed the payment yet. This page will show it "
+    "when it does, usually within a minute.",
 }
 
 
@@ -189,6 +201,9 @@ button{font:600 .85rem var(--mono);padding:.6rem 1rem;margin-top:.9rem;
  background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);
  border-radius:8px;cursor:pointer}
 button:hover{background:var(--accent-hi);border-color:var(--accent-hi)}
+.go{display:inline-block;font:600 .85rem var(--mono);padding:.6rem 1rem;
+ background:var(--accent);color:var(--accent-ink);border-radius:8px;text-decoration:none}
+.go:hover{background:var(--accent-hi);color:var(--accent-ink)}
 button.quiet{background:transparent;color:var(--text);border-color:var(--border-2)}
 button.quiet:hover{background:transparent;border-color:var(--accent-dim)}
 button.danger{background:transparent;color:var(--bad);border-color:var(--bad);
@@ -232,8 +247,10 @@ _MARK = (
 )
 
 
-def _layout(title: str, body: str, *, nav: str = "") -> bytes:
+def _layout(title: str, body: str, *, nav: str = "", head: str = "") -> bytes:
     """One page: the bar, where you are (``nav``), the title as the heading, the body.
+
+    ``head`` is extra markup for ``<head>`` (the hand-off page's refresh), never user text.
 
     Example:
         _layout("Sign in", "<p>…</p>", nav="sign in")  # -> b"<!DOCTYPE html>…"
@@ -244,7 +261,7 @@ def _layout(title: str, body: str, *, nav: str = "") -> bytes:
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta name="color-scheme" content="dark">'
         '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
-        f"<title>{_esc(title)} · Boonyard</title><style>{_CSS}</style></head><body>"
+        f"{head}<title>{_esc(title)} · Boonyard</title><style>{_CSS}</style></head><body>"
         f'<header class="top"><div class="bar"><a class="brand" href="{PREFIX}/" '
         f'aria-label="Boonyard, your dashboard">{_MARK}boonyard</a>'
         '<a class="out" href="https://boonyard.com/">boonyard.com</a></div></header>'
@@ -279,10 +296,12 @@ class WebApp:
         secure_cookies: bool | None = None,
         form_min_seconds: float = FORM_MIN_SECONDS,
         clock: Callable[[], float] = time.time,
+        billing: Billing | None = None,
     ):
         self.registry = registry
         self.accounts = accounts
         self.mailer = mailer
+        self.billing = billing  # None = billing is off: nothing is offered, routes 404
         self.web_base = web_base.rstrip("/")
         self.mcp_base = mcp_base.rstrip("/")
         self.secure_cookies = (
@@ -330,6 +349,16 @@ class WebApp:
             return self.revoke_key(req, parts[1])
         if head == "password" and len(parts) == 1:
             return self.set_password(req) if post else self._method_not_allowed("POST")
+        if self.billing is not None:
+            if head == "billing" and len(parts) == 2:
+                if parts[1] == "checkout":
+                    return self.billing_checkout(req) if post else self._method_not_allowed("POST")
+                if parts[1] == "portal":
+                    return self.billing_portal(req) if post else self._method_not_allowed("POST")
+                if parts[1] == "done" and get:
+                    return self.billing_done(req)
+            if req.path.rstrip("/") == WEBHOOK_PATH:
+                return self.stripe_webhook(req) if post else self._method_not_allowed("POST")
         if head == "founders.json" and len(parts) == 1 and get:
             return self.founders_json()
         if head == "privacy" and len(parts) == 1 and get:
@@ -376,11 +405,12 @@ class WebApp:
         headers: list[tuple[str, str]] | None = None,
         nav: str = "",
         private: bool = False,
+        head: str = "",
     ) -> Response:
         hdrs = [("Content-Type", "text/html; charset=utf-8"), *self._security_headers()]
         hdrs.append(("Cache-Control", "no-store" if private else "no-cache"))
         hdrs.extend(headers or [])
-        return status, hdrs, _layout(title, body, nav=nav)
+        return status, hdrs, _layout(title, body, nav=nav, head=head)
 
     def _redirect(self, location: str, *, headers: list[tuple[str, str]] | None = None) -> Response:
         hdrs = [("Location", location), ("Cache-Control", "no-store"), *self._security_headers()]
@@ -671,7 +701,7 @@ class WebApp:
         if self.registry.get_user(account.slug) is None:
             try:
                 provisioner.add_user(self.registry, account.slug, account.email)
-                provisioner.set_plan(self.registry, account.slug, account.plan)
+                mirror_entitlement(self.registry, account, self.accounts.now())
             except RegistryError as exc:
                 print(f"boonyardnn: provisioning failed: {type(exc).__name__}", file=sys.stderr)
                 return self._page(
@@ -798,17 +828,95 @@ class WebApp:
 
     # -- the dashboard --------------------------------------------------------
     def _plan_line(self, account: Account) -> str:
-        if account.plan == "founder":
-            return (
-                f'<span class="tag">founder #{account.founder_no}</span> free until '
-                f"{_esc(_date(account.founder_until))} — thank you for being early."
-            )
+        """One line: what this account is, and what it gets today (accounts.entitlement)."""
         if account.plan == "owner":
             return '<span class="tag">owner</span>'
-        return f'<span class="tag">free</span> up to {FREE_NODE_CAP} nodes.'
+        now = self.accounts.now()
+        tier = entitlement(account, now).tier
+        founder = account.founder_no is not None
+        tag = f"founder #{account.founder_no}" if founder else ("pro" if tier == "pro" else "free")
+        line = f'<span class="tag">{_esc(tag)}</span> '
+        if account.stripe_subscription_id and account.plan_until:
+            ends = datetime.fromisoformat(account.plan_until)
+            day = _esc(_date(account.plan_until))
+            if not account.plan_renews:
+                return line + f"Pro until {day}. It will not renew."
+            if now >= ends:
+                until = _esc(_date((ends + PAYMENT_GRACE).isoformat()))
+                return line + (
+                    "the renewal payment has not gone through. Pro limits continue "
+                    f"until {until} while Stripe retries."
+                )
+            return line + f"Pro, paid through {day}; it renews then."
+        if founder and tier == "pro":
+            return line + (
+                f"free until {_esc(_date(account.founder_until))} — thank you for being early."
+            )
+        if founder:
+            return line + (
+                f"your free year ended {_esc(_date(account.founder_until))}. You are on the "
+                f"free plan's limits: up to {FREE_NODE_CAP} nodes."
+            )
+        return line + f"up to {FREE_NODE_CAP} nodes."
 
     def _node_cap(self, account: Account) -> int | None:
-        return FREE_NODE_CAP if account.plan == "free" else None
+        tier = entitlement(account, self.accounts.now()).tier
+        return FREE_NODE_CAP if tier == "free" else None
+
+    def _billing_panel(self, account: Account, csrf: str) -> str:
+        """What can be bought or managed, or "" when billing is off for this account.
+
+        No price is printed here. The landing page and the Terms state it, and Stripe's
+        page shows it before anyone pays; a third copy is a third thing to drift.
+        """
+        if self.billing is None:
+            return ""
+        offer = self.billing.offer(account)
+        if offer is None:
+            return ""
+        token = f'<input type="hidden" name="csrf" value="{_esc(csrf)}">'
+        if offer == "manage":
+            return (
+                '<div class="panel"><b>billing</b>'
+                '<p style="margin-top:.4rem">Your card, your invoices and cancelling are on '
+                "Stripe's page. Cancelling takes effect at the end of the period you paid "
+                "for.</p>"
+                f'<form method="post" action="{PREFIX}/billing/portal">{token}'
+                '<button type="submit" class="quiet">Manage billing</button></form></div>'
+            )
+        buttons = (
+            f'<form method="post" action="{PREFIX}/billing/checkout">{token}'
+            '<button type="submit" name="cycle" value="monthly">Billed monthly</button> '
+            '<button type="submit" name="cycle" value="annual" class="quiet">'
+            "Billed yearly</button></form>"
+            '<p class="muted" style="margin-top:.8rem">You pay on Stripe\'s page, which '
+            "shows the price before you do; we never see your card. Cancel any time: it "
+            "takes effect at the end of the period you paid for. The first charge is "
+            "refundable in full for 14 days.</p>"
+        )
+        if offer == "founder":
+            year_ends = datetime.fromisoformat(account.founder_until)
+            if year_ends - self.accounts.now() >= TRIAL_MIN_LEAD:
+                lead = (
+                    f"Your free year ends {_esc(_date(account.founder_until))}. Subscribe "
+                    "now and you are not charged until that day; from then on it is half "
+                    "price for as long as you stay."
+                )
+            else:
+                lead = (
+                    "The founders' rate is half price on Pro for as long as you stay "
+                    "subscribed. Your founder number stays either way."
+                )
+            return (
+                '<div class="panel"><b>keep Pro, at the founders\' rate</b>'
+                f'<p style="margin-top:.4rem">{lead}</p>{buttons}</div>'
+            )
+        return (
+            '<div class="panel"><b>Pro</b>'
+            '<p style="margin-top:.4rem">More nodes, more entries, higher limits. Never a '
+            "tool the free plan lacks.</p>"
+            f"{buttons}</div>"
+        )
 
     def _connect_recipe(
         self, url: str, *, header_only: bool = False, key: str | None = None
@@ -943,9 +1051,10 @@ class WebApp:
             '<p class="muted">No nodes yet. A node is one journal — one project\'s memory. '
             "Create one, mint a key, paste both into a connector.</p>"
         )
+        billing_panel = self._billing_panel(account, csrf)
         create = (
-            '<p class="muted">The free plan holds three nodes. Export one to make room, or wait '
-            "for paid plans.</p>"
+            '<p class="muted">The free plan holds three nodes. Export one to make room'
+            + (", or move to Pro above.</p>" if billing_panel else ", or wait for paid plans.</p>")
             if at_cap
             else f'<form method="post" action="{PREFIX}/nodes" class="panel">'
             f'<input type="hidden" name="csrf" value="{_esc(csrf)}">'
@@ -969,6 +1078,7 @@ class WebApp:
             f"{'<p class=\"err\">' + _esc(error) + '</p>' if error else ''}"
             f"<div class=\"panel\"><code>{_esc(account.slug)}</code> · {_esc(account.email)}<br>"
             f"{self._plan_line(account)}</div>"
+            + billing_panel
             # The connector comes FIRST: it is what the landing page promised and what a
             # new account needs before anything below is reachable from a seat.
             + self._account_panel(account, csrf, len(nodes))
@@ -1135,6 +1245,94 @@ class WebApp:
             return self.dashboard(req, error=str(exc), status=400)
         return self._redirect(f"{PREFIX}/?m=password-set")
 
+    # -- billing (ADR-0011) -----------------------------------------------------
+    def _handoff(self, url: str, label: str) -> Response:
+        """Send the browser to Stripe from a page, not a redirect.
+
+        A 303 after a form POST is governed by the policy's ``form-action 'self'``, and
+        Chrome refuses it for another site. So the answer is a page that forwards itself
+        and carries the link for anyone it does not: the policy stays exactly as pinned.
+        """
+        return self._page(
+            "On to Stripe",
+            "<p>Stripe handles the payment on its own page. We never see your card.</p>"
+            f'<p><a class="go" href="{_esc(url)}">{_esc(label)}</a></p>'
+            '<p class="muted">Not moving? Press the button.</p>',
+            head=f'<meta http-equiv="refresh" content="0;url={_esc(url)}">',
+            nav="one more step",
+            private=True,
+        )
+
+    def _billing_failed(self, exc: BillingError) -> Response:
+        print(f"boonyardnn: billing failed: {exc}", file=sys.stderr, flush=True)
+        return self._page(
+            "Billing is not answering",
+            "<p>We could not reach Stripe just now. Nothing was charged and nothing "
+            "changed. Try again in a few minutes, or write to "
+            '<a href="mailto:hello@boonyard.com">hello@boonyard.com</a>.</p>'
+            f'<p><a href="{PREFIX}/">Back to the dashboard</a></p>',
+            status=503,
+            private=True,
+        )
+
+    def billing_checkout(self, req: Request) -> Response:
+        """Start a Checkout session for Pro and hand the browser to Stripe."""
+        found = self._require(req, csrf=True)
+        if not isinstance(found, _Session):
+            return found
+        account, _csrf = found
+        if self.billing.offer(account) not in ("upgrade", "founder"):
+            return self._page("Not found", "<p>Nothing to buy here.</p>", status=404, private=True)
+        cycle = req.form.get("cycle", "")
+        if cycle not in CYCLES:
+            return self._page(
+                "Refused", "<p>Choose monthly or yearly.</p>", status=400, private=True
+            )
+        try:
+            url = self.billing.start_checkout(account, cycle)
+        except BillingError as exc:
+            return self._billing_failed(exc)
+        return self._handoff(url, "Continue to checkout")
+
+    def billing_portal(self, req: Request) -> Response:
+        """Open Stripe's customer portal: card, invoices, cancellation."""
+        found = self._require(req, csrf=True)
+        if not isinstance(found, _Session):
+            return found
+        account, _csrf = found
+        if not self.billing.available_to(account) or not account.stripe_customer_id:
+            return self._page("Not found", "<p>No billing to manage.</p>", status=404, private=True)
+        try:
+            url = self.billing.open_portal(account)
+        except BillingError as exc:
+            return self._billing_failed(exc)
+        return self._handoff(url, "Continue to billing")
+
+    def billing_done(self, req: Request) -> Response:
+        """Back from Checkout: record the result now instead of waiting for the webhook."""
+        found = self._require(req, csrf=False)
+        if not isinstance(found, _Session):
+            return found
+        account, _csrf = found
+        try:
+            updated = self.billing.finish_checkout(account, req.query.get("session_id", ""))
+        except BillingError as exc:
+            # The webhook will still land; this page only could not confirm it early.
+            print(f"boonyardnn: checkout return not confirmed: {exc}", file=sys.stderr, flush=True)
+            return self._redirect(f"{PREFIX}/?m=plan-pending")
+        done = bool(updated.stripe_subscription_id)
+        return self._redirect(f"{PREFIX}/?m={'plan-updated' if done else 'plan-pending'}")
+
+    def stripe_webhook(self, req: Request) -> Response:
+        """Stripe's deliveries. The signature over the raw body is the only credential."""
+        status, word = self.billing.handle_event(
+            req.body, req.headers.get("Stripe-Signature"), now=self._clock()
+        )
+        # One word per delivery: the event type, or why it was refused. Never the body.
+        print(f"boonyardnn: stripe webhook {status} {word}", file=sys.stderr, flush=True)
+        body = json.dumps({"received": status == 200}).encode("utf-8")
+        return status, [("Content-Type", "application/json"), ("Cache-Control", "no-store")], body
+
 
 # --------------------------------------------------------------------------
 # HTTP transport
@@ -1152,6 +1350,10 @@ def make_web_handler(app: WebApp):
                 return forwarded.split(",")[0].strip()[:64]
             return self.client_address[0]
 
+        @staticmethod
+        def _body_limit(rel: str) -> int:
+            return WEBHOOK_MAX_BODY if rel.rstrip("/") == WEBHOOK_PATH else MAX_BODY
+
         def _request(self, method: str) -> Request | None:
             full = self.path
             path, _, query = full.partition("?")
@@ -1162,7 +1364,7 @@ def make_web_handler(app: WebApp):
             else:
                 return None
             length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY:
+            if length > self._body_limit(rel):
                 return Request(method, rel, {}, self.headers, b"", self._client_ip())
             body = self.rfile.read(length) if length else b""
             jar = http.cookies.SimpleCookie()
@@ -1200,7 +1402,8 @@ def make_web_handler(app: WebApp):
             if req is None:
                 self._send(404, [("Content-Type", "text/plain")], b"not found\n", head=head)
                 return
-            if req.method == "POST" and int(self.headers.get("Content-Length") or 0) > MAX_BODY:
+            sent = int(self.headers.get("Content-Length") or 0)
+            if req.method == "POST" and sent > self._body_limit(req.path):
                 self._send(413, [("Content-Type", "text/plain")], b"too large\n")
                 return
             try:

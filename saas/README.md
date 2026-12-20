@@ -46,7 +46,16 @@ and the front desk around the substrate.
   deletes the bundles of nodes that have left the nightly's config, so a removed node's
   last copy is gone within 7 days. Both figures are constants the privacy page prints.
 
-Not here: billing, teams, `_aggregate` (Phase 3).
+Billing (ADR-0011) is `billing.py`: Stripe's hosted Checkout and customer portal, a
+signature-checked webhook at `/app/stripe/webhook`, and `python -m boonyardnn billing
+reconcile` for the nightly. It is off until `STRIPE_API_KEY` is set, together with
+`STRIPE_WEBHOOK_SECRET`, `PRO_PRICE_ID_MONTHLY`, `PRO_PRICE_ID_ANNUAL` and (for the
+founders' rate) `FOUNDER_COUPON_ID`. A sandbox key also needs
+`BOONYARDNN_BILLING_ONLY=<slug,slug>`, so a public server cannot sell Pro for a test card.
+`python -m boonyardnn billing mirror` needs no key: it writes every account's current
+tier into the registry, which is how the router learns that a founder's year has ended.
+
+Not here: teams, `_aggregate` (Phase 3).
 
 ## The one rule
 
