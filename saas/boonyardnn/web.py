@@ -127,63 +127,132 @@ def _date(iso: str | None) -> str:
 # --------------------------------------------------------------------------
 # HTML
 # --------------------------------------------------------------------------
+# The look is the landing page's (landing/index.html): ink, one amber lamp, a serif for
+# reading and a mono for everything a seat would type. Two rules it has to keep: the
+# variable names below are used by inline styles in browser.py, and the stylesheet may
+# not contain a square bracket (test_legal reads the WHOLE served page for unfilled
+# placeholders), so no attribute selectors.
 _CSS = """
-:root{--bg:#0e1116;--panel:#161b22;--text:#d6dde6;--muted:#8b96a5;--accent:#e8b44c;
- --accent-dim:#9c7a35;--border:#2a313b;--bad:#e06c75;
- --mono:"SF Mono","Cascadia Code",Consolas,monospace}
+:root{--bg:#0b0e13;--panel:#141921;--panel-2:#19202a;--text:#dfe5ec;--muted:#97a3b3;
+ --faint:#7a8595;--accent:#e8b44c;--accent-hi:#f4cd7c;--accent-dim:#9c7a35;
+ --accent-ink:#1b1304;--border:#252c37;--border-2:#343e4d;--bad:#ec8a92;
+ --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+ --mono:ui-monospace,"Cascadia Code","SF Mono",Menlo,Consolas,monospace}
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:var(--bg);color:var(--text);font:16px/1.6 Georgia,"Times New Roman",serif}
-main{max-width:720px;margin:0 auto;padding:3rem 1.25rem 2rem}
-h1{font-family:var(--mono);font-size:1.6rem;color:var(--accent);margin-bottom:.25rem}
-h1 a{color:var(--accent);text-decoration:none}
-h2{font-family:var(--mono);font-size:1rem;color:var(--accent);margin:2rem 0 .6rem;
+html{-webkit-text-size-adjust:100%}
+body{background:radial-gradient(900px 520px at 88% -8%,rgba(232,180,76,.11),transparent 62%),
+ var(--bg);background-repeat:no-repeat;min-height:100vh;color:var(--text);
+ font:16.5px/1.6 var(--serif);-webkit-font-smoothing:antialiased}
+.top{border-bottom:1px solid var(--border)}
+.bar{max-width:760px;margin:0 auto;padding:0 1.25rem;height:3.6rem;display:flex;
+ align-items:center;gap:1rem}
+.brand{display:inline-flex;align-items:center;gap:.6rem;color:var(--text);
+ text-decoration:none;font:600 1.05rem var(--mono);letter-spacing:-.02em}
+.brand svg{width:1.6rem;height:1.6rem}
+.out{margin-left:auto;font:.78rem var(--mono);color:var(--muted);text-decoration:none}
+.out:hover{color:var(--accent)}
+main{max-width:760px;margin:0 auto;padding:2.6rem 1.25rem 2rem}
+.crumbs{font:.8rem var(--mono);color:var(--faint);margin-bottom:.45rem}
+.crumbs a{color:var(--muted)}
+h1{font:400 2.15rem/1.12 var(--serif);letter-spacing:-.015em;margin-bottom:1.5rem;
+ overflow-wrap:anywhere}
+h2{font:600 .85rem var(--mono);color:var(--accent);margin:2.4rem 0 .8rem;
  text-transform:lowercase}
 h2::before{content:"## ";color:var(--accent-dim)}
 p{margin-bottom:.9rem}.muted{color:var(--muted)}
-a{color:var(--accent)}
-code,.key{font-family:var(--mono);font-size:.85em;background:var(--panel);
- border:1px solid var(--border);border-radius:4px;padding:.1em .4em}
-.key{display:block;padding:.6rem .8rem;word-break:break-all;font-size:.95em;margin:.5rem 0}
-.panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;
- padding:1rem 1.25rem;margin-bottom:1rem}
-label{display:block;font-family:var(--mono);font-size:.8rem;color:var(--muted);
- margin:.6rem 0 .2rem}
-input{width:100%;padding:.5rem .6rem;
- background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;
- font:inherit}
-button{font-family:var(--mono);font-size:.85rem;padding:.45rem .9rem;margin-top:.7rem;
- background:var(--accent);color:#0e1116;border:0;border-radius:4px;cursor:pointer}
-button.quiet{background:transparent;color:var(--muted);border:1px solid var(--border)}
-button.danger{background:transparent;color:var(--bad);border:1px solid var(--bad);
- margin-top:0;padding:.2rem .5rem;font-size:.75rem}
-.err{color:var(--bad);font-family:var(--mono);font-size:.85rem;margin:.5rem 0}
-.ok{color:var(--accent);font-family:var(--mono);font-size:.85rem;margin:.5rem 0}
-table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:.78rem;
- margin:.5rem 0}
-th,td{text-align:left;padding:.35rem .4rem;border-bottom:1px solid var(--border);
- vertical-align:top}
-th{color:var(--muted);font-weight:normal}
+ul,ol{margin:0 0 .9rem 1.3rem}li{margin-bottom:.4rem}
+a{color:var(--accent);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{color:var(--accent-hi)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+code,.key{font-family:var(--mono);font-size:.84em;background:var(--bg);
+ border:1px solid var(--border);border-radius:5px;padding:.08em .4em;overflow-wrap:anywhere}
+.key{display:block;padding:.8rem 1rem;word-break:break-all;font-size:.95em;margin:.6rem 0 1rem;
+ border-color:var(--accent-dim);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;
+ background:var(--panel);user-select:all}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+ padding:1.15rem 1.3rem;margin-bottom:1rem}
+.panel > :last-child{margin-bottom:0}
+.panel b{font-weight:600}
+.entry{border-left:2px solid var(--accent-dim);border-radius:0 12px 12px 0}
+.entry .meta{font:.76rem/1.6 var(--mono);color:var(--faint)}
+.entry .meta b{color:var(--text)}
+.entry .meta code{border:0;background:transparent;padding:0;font-size:1em;color:var(--accent)}
+.entry .meta .muted{color:var(--faint)}
+label{display:block;font:.78rem var(--mono);color:var(--muted);margin:.9rem 0 .3rem}
+form > label:first-child,.panel > label:first-child{margin-top:0}
+input,select,textarea{width:100%;padding:.6rem .7rem;background:var(--bg);color:var(--text);
+ border:1px solid var(--border-2);border-radius:8px;font:inherit}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;
+ border-color:var(--accent)}
+input::placeholder,textarea::placeholder{color:var(--faint)}
+button{font:600 .85rem var(--mono);padding:.6rem 1rem;margin-top:.9rem;
+ background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent);
+ border-radius:8px;cursor:pointer}
+button:hover{background:var(--accent-hi);border-color:var(--accent-hi)}
+button.quiet{background:transparent;color:var(--text);border-color:var(--border-2)}
+button.quiet:hover{background:transparent;border-color:var(--accent-dim)}
+button.danger{background:transparent;color:var(--bad);border-color:var(--bad);
+ margin-top:0;padding:.2rem .55rem;font-size:.74rem;font-weight:400}
+button.danger:hover{background:rgba(236,138,146,.12);border-color:var(--bad)}
+.err,.ok{font:.85rem/1.5 var(--mono);margin:0 0 1.1rem;padding:.65rem .9rem;
+ border-radius:0 8px 8px 0;background:var(--panel)}
+.err{color:var(--bad);border-left:3px solid var(--bad)}
+.ok{color:var(--accent);border-left:3px solid var(--accent)}
+table{width:100%;border-collapse:collapse;font:.78rem/1.5 var(--mono);margin:.6rem 0 .9rem}
+th,td{text-align:left;padding:.45rem .5rem .45rem 0;border-bottom:1px solid var(--border);
+ vertical-align:top;overflow-wrap:anywhere}
+th{color:var(--faint);font-weight:normal}
+td code{border:0;background:transparent;padding:0;font-size:1em}
+.recipe td:first-child{white-space:nowrap;color:var(--faint);padding-right:1rem;width:1%}
+pre{overflow-x:auto}
+details{margin-top:.8rem}
+summary{cursor:pointer;font:.8rem var(--mono);color:var(--muted)}
+summary:hover{color:var(--text)}
+details > p:first-of-type,details > table:first-of-type{margin-top:.8rem}
 .inline{display:inline}
 .hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
-.tag{font-family:var(--mono);font-size:.75rem;color:var(--accent);
- border:1px solid var(--accent-dim);border-radius:4px;padding:.05em .4em}
-footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--border);
- color:var(--muted);font-family:var(--mono);font-size:.75rem}
+.tag{display:inline-block;font:.72rem/1.5 var(--mono);color:var(--accent);
+ border:1px solid var(--accent-dim);border-radius:5px;padding:0 .45em;text-decoration:none}
+a.tag:hover{border-color:var(--accent)}
+.seats{list-style:none;display:grid;grid-template-columns:repeat(10,1fr);gap:.35rem;
+ margin:.9rem 0;max-width:22rem}
+.seats li{aspect-ratio:1;margin:0;border:1px dashed var(--border-2);border-radius:6px}
+.seats li.t{background:var(--accent);border:1px solid var(--accent)}
+footer{margin-top:3.5rem;padding-top:1.2rem;border-top:1px solid var(--border);
+ color:var(--faint);font:.75rem/1.9 var(--mono)}
 footer a{color:var(--muted)}
+@media (max-width:520px){h1{font-size:1.8rem}.panel{padding:1rem}}
 """
+
+_MARK = (
+    '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" '
+    'rx="7.5" fill="#141921" stroke="#343e4d" stroke-width="1.5"/>'
+    '<path d="M9 11h14M9 16h14" stroke="#97a3b3" stroke-width="2.4" stroke-linecap="round"/>'
+    '<path d="M9 21h8" stroke="#e8b44c" stroke-width="2.4" stroke-linecap="round"/></svg>'
+)
 
 
 def _layout(title: str, body: str, *, nav: str = "") -> bytes:
+    """One page: the bar, where you are (``nav``), the title as the heading, the body.
+
+    Example:
+        _layout("Sign in", "<p>…</p>", nav="sign in")  # -> b"<!DOCTYPE html>…"
+    """
+    crumbs = f'<p class="crumbs">{nav}</p>' if nav else ""
     page = (
         '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>{_esc(title)} · Boonyard</title><style>{_CSS}</style></head><body><main>"
-        f'<h1><a href="{PREFIX}/">Boonyard</a></h1>'
-        f'<p class="muted">{nav}</p>{body}'
+        '<meta name="color-scheme" content="dark">'
+        f"<title>{_esc(title)} · Boonyard</title><style>{_CSS}</style></head><body>"
+        f'<header class="top"><div class="bar"><a class="brand" href="{PREFIX}/" '
+        f'aria-label="Boonyard, your dashboard">{_MARK}boonyard</a>'
+        '<a class="out" href="https://boonyard.com/">boonyard.com</a></div></header>'
+        f"<main>{crumbs}<h1>{_esc(title)}</h1>{body}"
         '<footer><a href="https://boonyard.com/">boonyard.com</a> · '
         f'<a href="{PREFIX}/privacy">privacy</a> · '
         f'<a href="{PREFIX}/terms">terms</a> · '
         '<a href="https://github.com/Jacoboon/boonyard">source</a> · '
+        '<a href="mailto:hello@boonyard.com">hello@boonyard.com</a><br>'
         f"boonyardnn {_esc(__version__)}</footer></main></body></html>"
     )
     return page.encode("utf-8")
@@ -438,14 +507,30 @@ class WebApp:
         return None
 
     # -- public pages ---------------------------------------------------------
-    def _founders_line(self) -> str:
+    def _founders_panel(self) -> str:
+        """The seat board the landing page shows, drawn here without script (the CSP allows none).
+
+        The offer is ADR-0011 §3 and Terms §5, word for word in substance: a year of the
+        paid plan's limits, no card, then half price while subscribed.
+        """
         f = self.accounts.founders()
-        if f["open"] > 0:
+        if f["open"] <= 0:
             return (
-                f"<span class=\"tag\">founders: {f['taken']} of {f['seats']} seats taken</span> "
-                "<span class=\"muted\">— the first twenty accounts get a year free.</span>"
+                '<p><span class="tag">founder seats: all taken</span> '
+                f'<span class="muted">The free plan is open: {FREE_NODE_CAP} nodes, and '
+                "export is always free.</span></p>"
             )
-        return '<span class="tag">founder seats: all taken</span>'
+        board = "".join(
+            f'<li{" class=\"t\"" if i < f["taken"] else ""}></li>' for i in range(f["seats"])
+        )
+        return (
+            '<div class="panel">'
+            f"<span class=\"tag\">founders: {f['taken']} of {f['seats']} seats taken</span>"
+            f'<ol class="seats" aria-hidden="true">{board}</ol>'
+            '<p class="muted">The first twenty verified accounts are founders: a year of Pro '
+            "free, no card, then half price for as long as you stay. A seat is taken when "
+            "you confirm your email.</p></div>"
+        )
 
     def signup_form(
         self,
@@ -457,7 +542,7 @@ class WebApp:
     ) -> Response:
         v = values or {}
         body = (
-            f"<p>{self._founders_line()}</p>"
+            f"{self._founders_panel()}"
             f"{'<p class=\"err\">' + _esc(error) + '</p>' if error else ''}"
             f"<form method=\"post\" action=\"{PREFIX}/signup\" class=\"panel\">"
             "<label for=\"email\">email</label>"
@@ -530,7 +615,6 @@ class WebApp:
             return failed
         return self._page(
             "Check your email",
-            '<p class="ok">Check your email.</p>'
             "<p>If that address is new here, a confirmation link is on its way "
             "(it works for 24 hours). If it already had an account, we sent a "
             "sign-in link instead.</p>"
@@ -640,7 +724,6 @@ class WebApp:
                     return failed
             return self._page(
                 "Check your email",
-                '<p class="ok">Check your email.</p>'
                 "<p>If that address has a confirmed account, a sign-in link is on "
                 "its way. It works once and expires in 20 minutes.</p>",
                 nav="one more step",
@@ -750,7 +833,7 @@ class WebApp:
             f"last segment instead — <code>{_esc(url)}/&lt;your key&gt;</code> — remembering "
             "that proxies and logs can read a URL. Use the header where you can.</p>"
         )
-        return f"<table>{rows}</table>{note}"
+        return f'<table class="recipe">{rows}</table>{note}'
 
     def _keys_table(self, account: Account, node, csrf: str, keys=None) -> str:
         user = self.registry.get_user(account.slug)

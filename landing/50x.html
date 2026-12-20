@@ -3,52 +3,54 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Temporarily unavailable — BoonyardNN</title>
+<title>Be right back — Boonyard</title>
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   :root {
-    --bg: #0e1116;
-    --panel: #161b22;
-    --text: #d6dde6;
-    --muted: #8b96a5;
-    --accent: #e8b44c;
-    --accent-dim: #9c7a35;
-    --border: #2a313b;
-    --mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+    --bg: #0b0e13; --panel: #141921; --border: #252c37; --border-2: #343e4d;
+    --text: #dfe5ec; --muted: #97a3b3; --faint: #7a8595;
+    --accent: #e8b44c; --accent-hi: #f4cd7c; --accent-dim: #9c7a35;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    background: var(--bg);
-    color: var(--text);
-    font: 17px/1.65 Georgia, "Times New Roman", serif;
+    background: radial-gradient(900px 520px at 88% -8%, rgba(232, 180, 76, .13), transparent 62%), var(--bg);
+    background-repeat: no-repeat; min-height: 100vh;
+    color: var(--text); font: 17px/1.65 var(--serif); -webkit-font-smoothing: antialiased;
   }
-  main { max-width: 680px; margin: 0 auto; padding: 4rem 1.5rem 2rem; }
-  h1 {
-    font-family: var(--mono);
-    font-size: 2rem;
-    letter-spacing: -0.02em;
-    color: var(--accent);
-    margin-bottom: 0.5rem;
-  }
-  .tagline { color: var(--muted); font-style: italic; margin-bottom: 2rem; }
+  main { max-width: 640px; margin: 0 auto; padding: 2.2rem 1.5rem 2rem; }
+  .brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--text); text-decoration: none;
+    font: 600 1.05rem var(--mono); letter-spacing: -.02em; }
+  .brand svg { width: 1.6rem; height: 1.6rem; }
+  h1 { font: 400 clamp(2.6rem, 9vw, 4rem)/1.05 var(--serif); letter-spacing: -.02em; color: var(--accent);
+    font-style: italic; margin: 4.5rem 0 1rem; }
+  .tagline { color: var(--text); font-size: 1.15rem; margin-bottom: 2.2rem; text-wrap: balance; }
   p { margin-bottom: 1rem; }
-  a { color: var(--accent); }
-  .muted { color: var(--muted); }
-  ul { margin: 0 0 1rem 1.2rem; }
-  li { margin-bottom: 0.35rem; }
+  a { color: var(--accent); text-underline-offset: .18em; text-decoration-thickness: 1px; }
+  a:hover { color: var(--accent-hi); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .muted { color: var(--muted); font-size: .97rem; }
+  ul { list-style: none; margin: 0 0 1.8rem; display: grid; gap: .6rem; }
+  li { padding-left: 1.4rem; position: relative; color: var(--muted); }
+  li::before { content: ""; position: absolute; left: 0; top: .72em; width: .7rem; height: 2px; background: var(--accent-dim); }
+  li b { color: var(--text); font-weight: 400; }
   code {
-    font-family: var(--mono); font-size: 0.85em; background: var(--panel);
-    border: 1px solid var(--border); border-radius: 4px; padding: 0.1em 0.4em;
+    font-family: var(--mono); font-size: .84em; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 5px; padding: .08em .4em;
   }
   footer {
-    margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border);
-    color: var(--muted); font-family: var(--mono); font-size: 0.8rem;
+    margin-top: 3.5rem; padding-top: 1.2rem; border-top: 1px solid var(--border);
+    color: var(--faint); font: .78rem/1.9 var(--mono);
   }
   footer a { color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
+  <a class="brand" href="/" aria-label="Boonyard, home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="7.5" fill="#141921" stroke="#343e4d" stroke-width="1.5"/><path d="M9 11h14M9 16h14" stroke="#97a3b3" stroke-width="2.4" stroke-linecap="round"/><path d="M9 21h8" stroke="#e8b44c" stroke-width="2.4" stroke-linecap="round"/></svg>boonyard</a>
   <h1>be right back</h1>
   <p class="tagline">Something on our side is not answering right now. Your data is untouched — this is the front desk being down, not the archive.</p>
 

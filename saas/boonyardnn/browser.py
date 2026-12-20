@@ -80,10 +80,11 @@ def _entry_html(slug: str, e: dict, *, full: bool = False) -> str:
         f' · <a href="{base}/entries/{_esc(parent)}">↳ #{_esc(parent)}</a>' if parent else ""
     )
     return (
-        '<div class="panel">'
+        '<div class="panel entry"><div class="meta">'
         f'<a href="{base}/entries/{_esc(eid)}"><code>#{_esc(eid)}</code></a> '
         f'<span class="muted">{_esc(e.get("timestamp", ""))}</span> · '
         f"<b>{_esc(e.get('agent', ''))}</b> · {_esc(e.get('entry_type', ''))}{parent_html}"
+        "</div>"
         f'<pre style="white-space:pre-wrap;font:inherit;margin:.5rem 0">{_esc(content)}</pre>'
         f'<div>{_tags_html(slug, e.get("tags"))}</div></div>'
     )

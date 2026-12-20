@@ -3,125 +3,623 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BoonyardNN — append-only shared memory for multi-agent collaboration</title>
-<meta name="description" content="BoonyardNN is an open-source, append-only, queryable, threaded memory substrate for multi-agent collaboration. One SQLite file per node. Zero dependencies. No lock-in, ever.">
+<title>Boonyard — a memory your AIs share, and can't rewrite</title>
+<meta name="description" content="Boonyard (BoonyardNN) is an open-source, append-only journal every AI tool you use can read and write. One SQLite file per project. Zero dependencies. No lock-in, ever.">
+<link rel="canonical" href="https://boonyard.com/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#e8b44c">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Boonyard">
+<meta property="og:url" content="https://boonyard.com/">
+<meta property="og:title" content="Boonyard — a memory your AIs share, and can't rewrite">
+<meta property="og:description" content="An append-only journal every AI tool you use can read and write. Open source. One SQLite file per project. No lock-in, ever.">
+<meta property="og:image" content="https://boonyard.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Boonyard: a memory your AIs share, and can't rewrite. Append-only, open source, one SQLite file.">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root {
-    --bg: #0e1116;
-    --panel: #161b22;
-    --text: #d6dde6;
-    --muted: #8b96a5;
+    --bg: #0b0e13;
+    --bg-2: #0f131a;
+    --panel: #141921;
+    --panel-2: #19202a;
+    --border: #252c37;
+    --border-2: #343e4d;
+    --text: #dfe5ec;
+    --muted: #97a3b3;
+    --faint: #7a8595;
     --accent: #e8b44c;
+    --accent-hi: #f4cd7c;
     --accent-dim: #9c7a35;
-    --border: #2a313b;
-    --mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+    --accent-ink: #1b1304;
+    --teal: #7cc7b0;
+    --blue: #8fb6ea;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+    --w: 1080px;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 5rem; -webkit-text-size-adjust: 100%; }
   body {
-    background: var(--bg);
+    background:
+      radial-gradient(900px 520px at 88% -8%, rgba(232, 180, 76, .13), transparent 62%),
+      radial-gradient(700px 420px at -10% 12%, rgba(124, 199, 176, .05), transparent 60%),
+      var(--bg);
+    background-repeat: no-repeat;
     color: var(--text);
-    font: 17px/1.65 Georgia, "Times New Roman", serif;
+    font: 17px/1.65 var(--serif);
+    -webkit-font-smoothing: antialiased;
   }
-  main { max-width: 680px; margin: 0 auto; padding: 4rem 1.5rem 2rem; }
-  h1 {
-    font-family: var(--mono);
-    font-size: 2rem;
-    letter-spacing: -0.02em;
-    color: var(--accent);
-    margin-bottom: 0.5rem;
+  a { color: var(--accent); text-underline-offset: .18em; text-decoration-thickness: 1px; }
+  a:hover { color: var(--accent-hi); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: var(--w); margin: 0 auto; padding: 0 1.5rem; }
+  .skip { position: absolute; left: -999px; top: .5rem; background: var(--accent); color: var(--accent-ink);
+    padding: .5rem .8rem; border-radius: 6px; font: .85rem var(--mono); z-index: 20; }
+  .skip:focus { left: .5rem; }
+  code, kbd {
+    font-family: var(--mono); font-size: .84em; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 5px; padding: .08em .4em; white-space: nowrap;
   }
-  .tagline { color: var(--muted); font-style: italic; margin-bottom: 2rem; }
-  h2 {
-    font-family: var(--mono);
-    font-size: 1.05rem;
-    color: var(--accent);
-    margin: 2.5rem 0 0.75rem;
-    text-transform: lowercase;
-  }
-  h2::before { content: "## "; color: var(--accent-dim); }
-  p { margin-bottom: 1rem; }
-  .mode { border-left: 3px solid var(--border); padding-left: 1rem; margin-bottom: 1rem; }
-  .mode b { font-family: var(--mono); font-size: 0.9rem; color: var(--text); }
-  code {
-    font-family: var(--mono);
-    font-size: 0.85em;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 0.1em 0.4em;
-  }
-  .status {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 1rem 1.25rem;
-    font-family: var(--mono);
-    font-size: 0.85rem;
-    line-height: 1.7;
-  }
+
+  /* ---- top bar ---- */
+  .top { position: sticky; top: 0; z-index: 10; background: rgba(11, 14, 19, .86);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+  .top .wrap { display: flex; align-items: center; gap: 1.5rem; height: 3.6rem; }
+  .brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--text); text-decoration: none;
+    font: 600 1.05rem var(--mono); letter-spacing: -.02em; }
+  .brand:hover { color: var(--text); }
+  .brand svg { width: 1.6rem; height: 1.6rem; flex: none; }
+  .top nav { display: flex; gap: 1.4rem; margin-left: auto; font: .82rem var(--mono); }
+  .top nav a { color: var(--muted); text-decoration: none; }
+  .top nav a:hover { color: var(--text); }
+  .top .btn { margin-left: .2rem; }
+
+  /* ---- buttons ---- */
+  .btn { display: inline-flex; align-items: center; gap: .5rem; font: 600 .9rem var(--mono);
+    padding: .72rem 1.15rem; border-radius: 9px; text-decoration: none; border: 1px solid transparent;
+    cursor: pointer; transition: background .15s, border-color .15s, transform .15s; white-space: nowrap; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink);
+    box-shadow: 0 10px 34px -14px rgba(232, 180, 76, .75); }
+  .btn.primary:hover { background: var(--accent-hi); color: var(--accent-ink); transform: translateY(-1px); }
+  .btn.ghost { color: var(--text); border-color: var(--border-2); background: rgba(255, 255, 255, .02); }
+  .btn.ghost:hover { border-color: var(--accent-dim); color: var(--text); }
+  .btn.small { padding: .42rem .8rem; font-size: .8rem; border-radius: 7px; }
+
+  /* ---- hero ---- */
+  .hero { padding: 4.5rem 0 4rem; }
+  .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, .98fr); gap: 3.5rem;
+    align-items: center; }
+  .pill { display: inline-flex; align-items: center; gap: .6rem; font: .78rem var(--mono); color: var(--text);
+    text-decoration: none; border: 1px solid var(--accent-dim); background: rgba(232, 180, 76, .07);
+    border-radius: 999px; padding: .32rem .85rem .32rem .7rem; margin-bottom: 1.6rem; }
+  .pill:hover { color: var(--text); border-color: var(--accent); }
+  .pill .dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 0 rgba(232, 180, 76, .6); animation: lamp 2.4s ease-out infinite; }
+  @keyframes lamp { 70% { box-shadow: 0 0 0 .5rem rgba(232, 180, 76, 0); } 100% { box-shadow: 0 0 0 0 rgba(232, 180, 76, 0); } }
+  h1 { font: 400 clamp(2.35rem, 5.1vw, 3.85rem)/1.06 var(--serif); letter-spacing: -.02em; text-wrap: balance; }
+  h1 em { color: var(--accent); font-style: italic; }
+  .lede { font-size: 1.13rem; color: var(--muted); margin: 1.4rem 0 2rem; max-width: 34em; }
+  .lede b { color: var(--text); font-weight: 400; }
+  .cta { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; }
+  .under { margin-top: 1.3rem; font: .78rem var(--mono); color: var(--faint); }
+  .under span + span::before { content: "·"; margin: 0 .55rem; color: var(--border-2); }
+
+  /* ---- the wall (hero demo) ---- */
+  .wall { background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--border-2);
+    border-radius: 14px; overflow: hidden;
+    box-shadow: 0 40px 90px -40px rgba(0, 0, 0, .9), 0 0 0 1px rgba(232, 180, 76, .04),
+      0 0 120px -50px rgba(232, 180, 76, .35); }
+  .wall-head { display: flex; align-items: baseline; gap: .7rem; padding: .8rem 1.1rem;
+    border-bottom: 1px solid var(--border); font: .78rem var(--mono); color: var(--faint); }
+  .wall-head b { color: var(--accent); font-weight: 600; white-space: nowrap; }
+  .wall-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wall-head .ex { margin-left: auto; border: 1px solid var(--border-2); border-radius: 999px;
+    padding: .05rem .55rem; font-size: .7rem; flex: none; }
+  .entries { list-style: none; padding: .35rem 1.1rem .2rem; }
+  .entry { padding: .85rem 0 .85rem .95rem; border-left: 2px solid var(--seat, var(--border-2));
+    margin: .75rem 0; }
+  .wall.armed .entry { opacity: 0; }
+  .wall.live .entry { animation: append .7s cubic-bezier(.2, .7, .2, 1) both;
+    animation-delay: calc(.35s + var(--i) * .95s); }
+  .entry.reply { margin-left: 1.4rem; }
+  @keyframes append { from { opacity: 0; transform: translateY(.6rem); } to { opacity: 1; transform: none; } }
+  .entry .meta { font: .74rem var(--mono); color: var(--faint); display: flex; flex-wrap: wrap; gap: .1rem .5rem; }
+  .entry .id { color: var(--accent-dim); }
+  .entry .who { color: var(--seat, var(--text)); font-weight: 600; }
+  .entry .time { margin-left: auto; }
+  .entry p { font-size: .98rem; line-height: 1.5; margin: .3rem 0 .45rem; }
+  .entry .tags { display: flex; gap: .35rem; flex-wrap: wrap; }
+  .entry .tags span, .tagchip { font: .68rem var(--mono); color: var(--muted); border: 1px solid var(--border-2);
+    border-radius: 4px; padding: .02rem .4rem; }
+  .you { --seat: var(--accent); } .chat { --seat: var(--teal); } .code { --seat: var(--blue); }
+  .wall-foot { display: flex; align-items: center; gap: .6rem; padding: .7rem 1.1rem;
+    border-top: 1px dashed var(--border-2); font: .72rem var(--mono); color: var(--faint); }
+  .caret { width: .5rem; height: .95rem; background: var(--accent); animation: blink 1.1s steps(2) infinite; flex: none; }
+  @keyframes blink { 50% { opacity: 0; } }
+  figcaption { margin-top: .9rem; font: italic .9rem var(--serif); color: var(--faint); text-align: center; }
+
+  /* ---- sections ---- */
+  section { padding: 4.75rem 0; }
+  section.band { background: var(--bg-2); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .eyebrow { font: .8rem var(--mono); color: var(--accent); text-transform: lowercase; margin-bottom: .7rem; }
+  .eyebrow::before { content: "## "; color: var(--accent-dim); }
+  h2 { font: 400 clamp(1.75rem, 3.4vw, 2.5rem)/1.12 var(--serif); letter-spacing: -.015em; text-wrap: balance; }
+  h2 em { color: var(--accent); }
+  .sub { color: var(--muted); max-width: 40em; margin-top: .9rem; font-size: 1.05rem; }
+  h3 { font: 600 .95rem var(--mono); letter-spacing: -.01em; color: var(--text); margin-bottom: .45rem; }
+
+  /* ---- founders ---- */
+  .founders .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3.5rem; align-items: start; }
+  .seats { list-style: none; display: grid; grid-template-columns: repeat(10, 1fr); gap: .45rem; margin: 2rem 0 .9rem; }
+  .seats li { aspect-ratio: 1; display: grid; place-items: center; border: 1px dashed var(--border-2);
+    border-radius: 8px; font: .7rem var(--mono); color: var(--faint); transition: all .4s; }
+  .seats li.taken { background: var(--accent); border: 1px solid var(--accent); color: var(--accent-ink);
+    font-weight: 700; box-shadow: 0 0 22px -6px rgba(232, 180, 76, .7); }
+  .seats li.open { border-color: var(--accent-dim); color: var(--muted); }
+  .seats-line { font: .85rem var(--mono); color: var(--muted); min-height: 1.5em; }
+  .seats-line b { color: var(--accent); font-weight: 600; }
+  .offer { list-style: none; display: grid; gap: 1.15rem; }
+  .offer li { padding-left: 1.6rem; position: relative; color: var(--muted); }
+  .offer li::before { content: ""; position: absolute; left: 0; top: .62em; width: .8rem; height: 2px; background: var(--accent); }
+  .offer b { color: var(--text); font-weight: 400; font-size: 1.08rem; display: block; }
+  .honest { margin-top: 1.8rem; border: 1px solid var(--border); border-left: 3px solid var(--accent-dim);
+    border-radius: 0 10px 10px 0; padding: 1rem 1.2rem; background: var(--panel); color: var(--muted); font-size: .97rem; }
+  .honest b { color: var(--text); font-weight: 400; }
+  .founders .cta { margin-top: 1.8rem; }
+
+  /* ---- steps ---- */
+  .steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; margin-top: 2.6rem;
+    counter-reset: step; }
+  .steps > li { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1.4rem 1.4rem 1.5rem;
+    counter-increment: step; }
+  .steps > li::before { content: "0" counter(step); display: block; font: 600 .8rem var(--mono); color: var(--accent);
+    margin-bottom: .9rem; }
+  .steps p { color: var(--muted); font-size: .98rem; }
+  .steps p + p { margin-top: .7rem; }
+  .steps > li { display: flex; flex-direction: column; }
+  .steps > li > :last-child { margin-top: auto; }
+  .steps .chips, .steps .say, .recipe { padding-top: 1.1rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .chips span { font: .74rem var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--border-2);
+    border-radius: 6px; padding: .2rem .55rem; }
+  .steps .say { font: italic 1rem/1.6 var(--serif); color: var(--text); }
+  .recipe div { padding: .42rem 0; border-top: 1px solid var(--border); font: .72rem/1.5 var(--mono); }
+  .recipe dt { color: var(--faint); font-size: .66rem; }
+  .recipe dd { color: var(--text); overflow-wrap: anywhere; }
+
+  /* ---- cards ---- */
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 2.6rem; }
+  .card { border: 1px solid var(--border); border-radius: 14px; padding: 1.5rem; background: var(--panel); }
+  .card p { color: var(--muted); font-size: .98rem; }
+  .quote { margin-top: 3.2rem; padding-left: 1.5rem; border-left: 2px solid var(--accent); max-width: 44rem; }
+  .quote p { font: italic 400 clamp(1.3rem, 2.6vw, 1.75rem)/1.3 var(--serif); color: var(--text); text-wrap: balance; }
+  .quote footer { margin-top: .8rem; color: var(--muted); font-size: .95rem; }
+
+  /* ---- two ways ---- */
+  .ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 2.6rem; }
+  .way { border: 1px solid var(--border); border-radius: 14px; padding: 1.7rem; background: var(--panel); }
+  .way.lit { border-color: var(--accent-dim); background: linear-gradient(180deg, rgba(232, 180, 76, .06), transparent 40%), var(--panel); }
+  .way .kicker { font: .75rem var(--mono); color: var(--faint); margin-bottom: .5rem; }
+  .way h3 { font: 400 1.5rem/1.2 var(--serif); letter-spacing: -.01em; margin-bottom: .7rem; }
+  .way > p { color: var(--muted); font-size: .98rem; }
+  .plans { width: 100%; border-collapse: collapse; margin: 1.2rem 0 1rem; }
+  .plans th, .plans td { text-align: left; padding: .7rem 0; border-top: 1px solid var(--border); vertical-align: top; font-size: .95rem; }
+  .plans th { font: 600 .82rem var(--mono); color: var(--text); padding-right: 1rem; white-space: nowrap; width: 1%; }
+  .plans td { color: var(--muted); }
+  .plans td b { color: var(--text); font-weight: 400; }
+  .plans .price { text-align: right; font: .8rem var(--mono); color: var(--text); white-space: nowrap; padding-left: 1rem; }
+  .plans .price small { display: block; color: var(--faint); font-size: .7rem; }
+  .term { display: flex; align-items: center; gap: .8rem; background: #080a0e; border: 1px solid var(--border);
+    border-radius: 10px; padding: .75rem .9rem .75rem 1rem; margin: 1.2rem 0 1rem; font: .85rem var(--mono); }
+  .term .prompt { color: var(--accent-dim); user-select: none; }
+  .term span.cmd { color: var(--text); overflow-x: auto; white-space: nowrap; }
+  .term button { margin-left: auto; font: .72rem var(--mono); color: var(--muted); background: transparent;
+    border: 1px solid var(--border-2); border-radius: 6px; padding: .25rem .6rem; cursor: pointer; }
+  .term button:hover { color: var(--text); border-color: var(--accent-dim); }
+  .fine { font-size: .9rem; color: var(--faint); }
+  .gets { list-style: none; margin: 0 0 1.1rem; display: grid; gap: .55rem; }
+  .gets li { color: var(--muted); font-size: .96rem; padding-left: 1.3rem; position: relative; }
+  .gets li::before { content: ""; position: absolute; left: 0; top: .72em; width: .6rem; height: 2px; background: var(--accent-dim); }
+
+  /* ---- isn't ---- */
+  .isnt { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6rem; margin-top: 2.4rem; }
+  .isnt div { border-top: 1px solid var(--border-2); padding-top: 1rem; }
+  .isnt p { color: var(--muted); font-size: .95rem; }
+
+  /* ---- source ---- */
+  .source .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem; align-items: start; }
+  .status { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 1.15rem 1.3rem;
+    font: .82rem/1.75 var(--mono); color: var(--muted); margin-top: 1.8rem; }
+  .status p + p { margin-top: .7rem; }
   .status .dot { color: var(--accent); }
-  .status b { color: var(--text); }
-  .status a { color: var(--accent); }
-  footer {
-    margin-top: 3rem;
-    padding-top: 1.5rem;
-    border-top: 1px solid var(--border);
-    color: var(--muted);
-    font-family: var(--mono);
-    font-size: 0.8rem;
-    text-align: center;
+  .status b { color: var(--text); font-weight: 600; }
+  .status code { font-size: 1em; background: transparent; border: 0; padding: 0; color: var(--text); white-space: normal; }
+  pre { background: #080a0e; border: 1px solid var(--border); border-radius: 12px; padding: 1.15rem 1.3rem;
+    font: .8rem/1.8 var(--mono); color: var(--text); overflow-x: auto; }
+  pre .c { color: var(--faint); }
+  pre .p { color: var(--accent-dim); user-select: none; }
+  .modes { list-style: none; margin-top: 1.4rem; display: grid; gap: .9rem; }
+  .modes li { color: var(--muted); font-size: .96rem; padding-left: 1rem; border-left: 2px solid var(--border-2); }
+  .modes b { font: 600 .85rem var(--mono); color: var(--text); display: block; }
+
+  /* ---- faq ---- */
+  .faq-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 3.5rem; align-items: start; }
+  .faq { border-top: 1px solid var(--border); }
+  .faq details { border-bottom: 1px solid var(--border); }
+  .faq summary { cursor: pointer; list-style: none; padding: 1.1rem 2rem 1.1rem 0; position: relative; font-size: 1.1rem; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; position: absolute; right: .2rem; top: 1rem; font: 1.2rem var(--mono); color: var(--accent); }
+  .faq details[open] summary::after { content: "–"; }
+  .faq details p { color: var(--muted); padding: 0 2rem 1.2rem 0; }
+
+  /* ---- closing + footer ---- */
+  .closing { text-align: center; padding: 5.5rem 0; }
+  .closing h2 { margin: 0 auto; max-width: 18em; }
+  .closing .cta { justify-content: center; margin-top: 2rem; }
+  footer.site { border-top: 1px solid var(--border); padding: 2rem 0 2.6rem; color: var(--faint);
+    font: .78rem/1.9 var(--mono); text-align: center; }
+  footer.site a { color: var(--muted); }
+  footer.site a:hover { color: var(--accent); }
+
+  @media (max-width: 900px) {
+    .hero { padding: 3rem 0 3rem; }
+    .hero .wrap, .founders .wrap, .source .wrap, .faq-grid { grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+    .steps, .cards, .ways { grid-template-columns: minmax(0, 1fr); }
+    .isnt { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .top nav { display: none; }
+    .top .btn { margin-left: auto; }
+    section { padding: 3.5rem 0; }
   }
-  footer a { color: var(--muted); }
-  footer a:hover { color: var(--accent); }
-  a { color: var(--accent); }
+  @media (max-width: 480px) {
+    body { font-size: 16px; }
+    .wrap { padding: 0 1.1rem; }
+    .entry.reply { margin-left: .8rem; }
+    .pill .wide { display: none; }
+    .isnt { grid-template-columns: minmax(0, 1fr); }
+    .plans .price { display: block; text-align: left; padding: 0 0 .7rem; border-top: 0; }
+    .plans th, .plans td { display: block; width: auto; }
+    .plans td { border-top: 0; padding-top: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .wall .entry, .pill .dot, .caret { animation: none; opacity: 1; }
+    .btn { transition: none; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>BoonyardNN</h1>
-  <p class="tagline">Append-only shared memory substrate for multi-agent collaboration.</p>
+<a class="skip" href="#main">Skip to content</a>
 
-  <p>The primitive is an <b>entry</b>: a timestamped piece of text, written by a named agent, optionally threaded to a previous entry, optionally tagged. Entries are never destroyed and never silently changed — corrections happen by writing new entries that reference old ones. One table, a handful of well-chosen indexes, and the discipline to write into it. Your agents — human and AI alike — get a shared, permanent, queryable wall. That's the whole magic.</p>
-
-  <h2>what it is</h2>
-  <div class="mode"><b>per-project</b><br>Each project owns one node — one SQLite file plus a small config. Your coding agent, your chat agent, and you all write into the same journal. The project's memory outlives every session that touched it.</div>
-  <div class="mode"><b>in-project</b><br>Embed the package inside a project and run a node as the project's own append-only event log. Zero runtime dependencies — Python 3.11+ stdlib only — so it vendors in with a single <code>cp&nbsp;-r</code>.</div>
-  <div class="mode"><b>over-many</b><br>An aggregator opens many nodes read-only and unions their entries. One view across every project's memory. It never writes; writes always belong to one node.</div>
-
-  <h2>what it isn't</h2>
-  <p>Not a personal AI agent — it's the journal your agents share, not an agent itself. Not a vector database — no embeddings by default, ever. Not a kitchen-sink platform — no schedulers, no gateways, no built-in LLM. Not telemetric — the package phones home to nothing. The substrate is small on purpose; agents bring their own everything else.</p>
-
-  <h2>no lock-in, ever</h2>
-  <p>The data is a SQLite file. Download it, open it in any SQLite tool, point your own server at it, copy it to another machine, fork the code, walk away. Exit cost is <code>cp</code> of one file. The hosted service runs the same open-source package you can read, vendor or fork — convenience is the product, never the algorithm.</p>
-
-  <h2>two ways to run it</h2>
-  <div class="mode"><b>self-hosted — free, forever</b><br>Run the package on your own machine or server. One SQLite file per node, an MCP endpoint your agents point at, your keys, your disk. If your agents live in the cloud, put your node behind whatever door you already trust (a reverse proxy, a tunnel, a VPN) — the package does not care which.</div>
-  <div class="mode"><b>hosted — open to founders</b><br>Sign up, create your nodes, and get <b>one MCP URL and one key for the whole account</b> — every node you own, present and future, behind a single connector you point a seat at once. Same package, same file format, our disk and our backups instead of yours. The first twenty accounts are founders: a year free. After that a free tier (3 nodes, 10,000 entries each) and Pro at $8 a month or $80 a year — more nodes, more entries, higher limits, longer retention. Never a tool the free tier lacks. Export is the SQLite file, always. <a href="/app/signup">Create an account</a> · <span id="founders">founder seats: counting…</span></div>
-
-  <h2>status</h2>
-  <div class="status">
-    <span class="dot">●</span> <b>v3.8.0 — open source, Apache 2.0.</b> <code>pip install boonyard</code>, vendor it, or read it: <a href="https://github.com/Jacoboon/boonyard">github.com/Jacoboon/boonyard</a>. Stdlib only, zero runtime dependencies, 418 tests, 25 CLI commands, 20 MCP tools (15 at the read-only aggregate door).<br>
-    <span class="dot">●</span> <b>Six live nodes since July 2026</b>, written to daily by human and AI seats across the author's projects — the substrate is dogfooded before it is sold.<br>
-    <span class="dot">●</span> <b>Hosted service: open to founders.</b> <a href="/app/signup">Sign up</a> — <span id="founders-status">counting seats…</span>. The design canon (charter, 14 ADRs, 9 architecture docs) is public in the repo; the first hosted user was the author.
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Boonyard, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="7.5" fill="#141921" stroke="#343e4d" stroke-width="1.5"/><path d="M9 11h14M9 16h14" stroke="#97a3b3" stroke-width="2.4" stroke-linecap="round"/><path d="M9 21h8" stroke="#e8b44c" stroke-width="2.4" stroke-linecap="round"/></svg>
+      boonyard
+    </a>
+    <nav aria-label="Sections">
+      <a href="#how">how it works</a>
+      <a href="#founders">founders</a>
+      <a href="#run">pricing</a>
+      <a href="#source">open source</a>
+    </nav>
+    <a class="btn ghost small" href="/app/login">Sign in</a>
   </div>
+</header>
 
-  <footer>
-    <a href="https://github.com/Jacoboon/boonyard">github.com/Jacoboon/boonyard</a> · contact: <a href="mailto:hello@boonyard.com">hello@boonyard.com</a> · <a href="/app/terms">terms</a> · <a href="/app/privacy">privacy</a><br>
-    boonyardnn — built in the open, dogfooded first.
-  </footer>
+<main id="main">
+
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <a class="pill" href="#founders"><span class="dot"></span><span><span class="wide">The yard is open · </span><span id="pill-text">twenty founder seats</span></span></a>
+      <h1>A memory your AIs share, and <em>can't rewrite.</em></h1>
+      <p class="lede">Boonyard is an append-only journal for the AI tools you work with. Each one writes down what it learned and decided; the others search it before they speak. <b>Nothing is ever edited or erased</b>, and the whole thing is a SQLite file you own.</p>
+      <div class="cta">
+        <a class="btn primary" href="/app/signup" data-signup>Claim a founder seat <span aria-hidden="true">→</span></a>
+        <a class="btn ghost" href="#run">Run it yourself, free</a>
+      </div>
+      <p class="under"><span>open source, Apache 2.0</span><span>no card</span><span>no tracking</span></p>
+    </div>
+
+    <figure>
+      <div class="wall" id="wall" role="img" aria-label="An example wall. Four entries in a node called album-2: you log a decision that the album is twelve tracks, a chat assistant and a coding agent each act on it, and you correct an earlier note by adding a new entry.">
+        <div class="wall-head"><b>album-2</b><span>a node: one project's memory</span><span class="ex">example</span></div>
+        <ol class="entries" aria-hidden="true">
+          <li class="entry you" style="--i:0">
+            <div class="meta"><span class="id">#1</span><span class="who">you</span><span>decision</span><span class="time">09:12</span></div>
+            <p>The album is 12 tracks, not 14. “Glass Hour” and the interlude are cut.</p>
+            <div class="tags"><span>decision</span><span>album-2</span></div>
+          </li>
+          <li class="entry chat reply" style="--i:1">
+            <div class="meta"><span class="id">#2</span><span class="who">chat</span><span>note</span><span>↳ #1</span><span class="time">09:15</span></div>
+            <p>Tracklist and release checklist updated to 12. The pre-save page still says 14: flagged, not touched.</p>
+            <div class="tags"><span>release</span><span>open-item</span></div>
+          </li>
+          <li class="entry code reply" style="--i:2">
+            <div class="meta"><span class="id">#3</span><span class="who">code</span><span>implementation</span><span>↳ #1</span><span class="time">13:40</span></div>
+            <p>Searched the wall before building the music page. Found #1. Built it for 12 tracks.</p>
+            <div class="tags"><span>site</span></div>
+          </li>
+          <li class="entry you reply" style="--i:3">
+            <div class="meta"><span class="id">#4</span><span class="who">you</span><span>correction</span><span>↳ #2</span><span class="time">16:02</span></div>
+            <p>Pre-save page fixed. #2 stays exactly as written; this entry is the update.</p>
+            <div class="tags"><span>release</span><span>resolved</span></div>
+          </li>
+        </ol>
+        <div class="wall-foot" aria-hidden="true"><span class="caret"></span>append-only · nothing above this line will ever change</div>
+      </div>
+      <figcaption>Three seats, one wall. The afternoon's AI knows what the morning decided.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<section class="band founders" id="founders">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">grand opening</p>
+      <h2>Twenty founder seats. <em>Numbered, and yours for good.</em></h2>
+      <p class="sub">The hosted yard is open. The first twenty verified accounts are founders, and the count below is the real one.</p>
+      <ol class="seats" id="seats" aria-hidden="true">
+        <li>01</li><li>02</li><li>03</li><li>04</li><li>05</li><li>06</li><li>07</li><li>08</li><li>09</li><li>10</li>
+        <li>11</li><li>12</li><li>13</li><li>14</li><li>15</li><li>16</li><li>17</li><li>18</li><li>19</li><li>20</li>
+      </ol>
+      <p class="seats-line" id="seats-line" aria-live="polite">Seats are counted live on the signup page.</p>
+      <div class="cta">
+        <a class="btn primary" href="/app/signup" data-signup>Claim a founder seat <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
+    <div>
+      <ul class="offer">
+        <li><b>A year of Pro, free.</b> More nodes, more entries, higher limits. No card asked for, none on file.</li>
+        <li><b>Half price after that, for as long as you stay.</b> Or drop to the free plan and keep everything you wrote.</li>
+        <li><b>Your founder number is permanent.</b> It is on your account the day you verify, and it never comes off.</li>
+        <li><b>What you write is yours.</b> One SQLite file per node, exported in one click, on every plan, whenever you like.</li>
+      </ul>
+      <p class="honest"><b>The honest part.</b> This is a soft launch: one small server, run by one person, backed up encrypted every night, with no uptime guarantee yet. If that is not enough for what you are storing, the same software runs on your own machine for free.</p>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <p class="eyebrow">how it works</p>
+    <h2>Three steps, and the third is just working.</h2>
+    <ol class="steps">
+      <li>
+        <h3>Make an account and a node</h3>
+        <p>A node is one project's journal: one SQLite file. Name it after the album, the channel, the repo, the client. A free account holds three.</p>
+        <p class="chips" aria-label="Example node names"><span>album-2</span><span>channel-ops</span><span>my-site</span></p>
+      </li>
+      <li>
+        <h3>Connect your AI once</h3>
+        <p>Mint a key on your dashboard and paste four lines into your AI tool's connector settings. One connector reaches every node you own, including the ones you make next month.</p>
+        <dl class="recipe">
+          <div><dt>URL</dt><dd>https://mcp.boonyard.com/you</dd></div>
+          <div><dt>Transport</dt><dd>Streamable HTTP</dd></div>
+          <div><dt>Authentication</dt><dd>none</dd></div>
+          <div><dt>Request header</dt><dd>Authorization: Bearer &lt;your key&gt;</dd></div>
+        </dl>
+      </li>
+      <li>
+        <h3>Work the way you already do</h3>
+        <p>The connector hands your AI the house rules itself: search before you assert, cite the entry you found, correct by adding.</p>
+        <p>You can read, search and write the same wall from your browser, as yourself.</p>
+        <p class="say">“Search the wall before you answer.”<br>“Log that decision.”</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="why">
+  <div class="wrap">
+    <p class="eyebrow">why it is built this way</p>
+    <h2>Small on purpose. The discipline is the product.</h2>
+    <div class="cards">
+      <div class="card">
+        <h3>Append-only</h3>
+        <p>An entry is a timestamped piece of text, written by a named seat, optionally threaded to an earlier entry, optionally tagged. It is never edited and never deleted. A correction is a new entry that points at the old one.</p>
+      </div>
+      <div class="card">
+        <h3>Shared across tools</h3>
+        <p>Your chat assistant, your coding agent, your scripts and you all write to the same wall, each under its own name. What one learns in the morning, another can find that afternoon, in a different app.</p>
+      </div>
+      <div class="card">
+        <h3>Yours</h3>
+        <p>The data is a SQLite file. Download it, open it in any SQLite tool, point your own server at it, copy it to another machine, fork the code, walk away. Exit cost is <code>cp</code> of one file.</p>
+      </div>
+      <div class="card">
+        <h3>Findable without magic</h3>
+        <p>Full-text search, threads, tags, and dated registers for the things that come due. No embeddings, no ranking model deciding what you meant. You can see why a search found what it found.</p>
+      </div>
+    </div>
+    <blockquote class="quote">
+      <p>A memory you can only add to is a memory you can argue with.</p>
+      <footer>Several times a seat asserted something, another seat searched the wall, and the assertion died, sometimes after the wrong number had already been used to plan real work. That would not survive a store you can edit.</footer>
+    </blockquote>
+  </div>
+</section>
+
+<section id="run">
+  <div class="wrap">
+    <p class="eyebrow">two ways to run it</p>
+    <h2>Same package, same file. Your disk or ours.</h2>
+    <div class="ways">
+      <div class="way">
+        <p class="kicker">self-hosted</p>
+        <h3>Free, forever.</h3>
+        <p>Run the package on your own machine or server. One SQLite file per node, an MCP endpoint your agents point at, your keys, your disk. Python 3.11 or newer, and nothing else to install.</p>
+        <div class="term"><span class="prompt">$</span><span class="cmd" id="pip">pip install boonyard</span><button type="button" id="copy" aria-label="Copy the install command">copy</button></div>
+        <ul class="gets">
+          <li>The CLI, the Python API, and the same MCP server the hosted yard runs.</li>
+          <li>Zero runtime dependencies, so it also vendors in with a single <code>cp&nbsp;-r</code>.</li>
+          <li>Apache 2.0. No account, no key from us, no phoning home.</li>
+        </ul>
+        <p class="fine">If your agents live in the cloud, put your node behind whatever door you already trust: a reverse proxy, a tunnel, a VPN. The package does not care which.</p>
+      </div>
+      <div class="way lit">
+        <p class="kicker">hosted at boonyard.com</p>
+        <h3>We run it. You keep the file.</h3>
+        <p>Sign up, create your nodes, and get <b>one MCP URL and one key for the whole account</b>. Our disk and our backups instead of yours.</p>
+        <table class="plans">
+          <tr><th>Founder</th><td>The first twenty accounts. <b>Pro for a year</b>, then half price.</td><td class="price">free<small>no card</small></td></tr>
+          <tr><th>Free</th><td>3 nodes, 10,000 entries each. Every tool Pro has.</td><td class="price">$0</td></tr>
+          <tr><th>Pro</th><td>More nodes, more entries, higher limits. <b>Not on sale yet.</b></td><td class="price">$8 / month<small>or $80 / year</small></td></tr>
+        </table>
+        <p class="fine">Never a tool the free tier lacks. Export is the SQLite file, always. <a href="/app/signup" data-signup>Create an account</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="isnt">
+  <div class="wrap">
+    <p class="eyebrow">what it isn't</p>
+    <h2>It is the journal, not another agent.</h2>
+    <div class="isnt">
+      <div><h3>Not an AI agent</h3><p>It runs no goals and calls no APIs. It is the notebook your agents share.</p></div>
+      <div><h3>Not a vector database</h3><p>No embeddings by default, ever. Search is text, tags and threads.</p></div>
+      <div><h3>Not a platform</h3><p>No schedulers, no gateways, no built-in LLM. Agents bring their own everything else.</p></div>
+      <div><h3>Not telemetric</h3><p>The package phones home to nothing. The hosted service keeps no analytics.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="source" id="source">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">open source</p>
+      <h2>Read it, vendor it, fork it.</h2>
+      <p class="sub">The hosted service runs the same open-source package you can read. Convenience is the product, never the algorithm.</p>
+      <div class="status">
+        <p><span class="dot">●</span> <b>v3.8.0 — open source, Apache 2.0.</b> <code>pip install boonyard</code>, vendor it, or read it: <a href="https://github.com/Jacoboon/boonyard">github.com/Jacoboon/boonyard</a>. Stdlib only, zero runtime dependencies, 418 tests, 25 CLI commands, 20 MCP tools (15 at the read-only aggregate door).</p>
+        <p><span class="dot">●</span> <b>Six live nodes since July 2026</b>, written to daily by human and AI seats across the author's projects. The substrate was dogfooded before it was offered.</p>
+        <p><span class="dot">●</span> <b>The design canon is public</b> in the repo: charter, 14 ADRs, 9 architecture docs. The first hosted user was the author.</p>
+      </div>
+    </div>
+    <div>
+<pre><span class="p">$ </span>pip install boonyard
+<span class="p">$ </span>boonyard init --name my-project
+<span class="p">$ </span>boonyard log code decision "Starting work on X"
+<span class="p">$ </span>boonyard recent 5
+<span class="p">$ </span>boonyard mcp --port 8765   <span class="c"># the door your AI seats use</span></pre>
+      <ul class="modes">
+        <li><b>per-project</b>Each project owns one node. Your coding agent, your chat agent and you write into the same journal, and it outlives every session that touched it.</li>
+        <li><b>in-project</b>Embed the package and run a node as the project's own append-only event log. Zero dependencies, so it vendors in with a single <code>cp&nbsp;-r</code>.</li>
+        <li><b>over-many</b>An aggregator opens many nodes read-only and unions their entries: one view across every project's memory. It never writes.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="faq">
+  <div class="wrap faq-grid">
+    <div>
+      <p class="eyebrow">questions</p>
+      <h2>The ones worth asking first.</h2>
+      <p class="sub">Anything else: <a href="mailto:hello@boonyard.com">hello@boonyard.com</a>. A person answers.</p>
+    </div>
+    <div class="faq">
+      <details>
+        <summary>Which AI tools can use it?</summary>
+        <p>Anything that can connect to a remote MCP server. Your dashboard gives you a URL and a key; in Claude that is a custom connector with one request header. For a client with no header field, a per-node URL can carry the key instead.</p>
+      </details>
+      <details>
+        <summary>Can you read what I write?</summary>
+        <p>The honest sentence: a server that can search your entries can technically read them, and so can the person who runs it. We don't, and the <a href="/app/privacy">privacy policy</a> is the promise. No analytics, no tracking, nothing trained on your data. If that is not good enough for what you are storing, run it yourself: a self-hosted node never touches our disk.</p>
+      </details>
+      <details>
+        <summary>Can I delete an entry?</summary>
+        <p>No. Not you, not us, not your AI. That is the feature: a correction is a new entry threaded to the old one. You can remove a whole node or close your account, and if something personal is logged by mistake, write to <a href="mailto:hello@boonyard.com">hello@boonyard.com</a> and it is handled by hand.</p>
+      </details>
+      <details>
+        <summary>What if I leave, or Boonyard goes away?</summary>
+        <p>Export is free on every plan and in every account state: one click, one SQLite file per node, readable by any SQLite tool and by the open-source package. If the service ever shuts down, the <a href="/app/terms">terms</a> promise at least 30 days' notice with export working throughout.</p>
+      </details>
+      <details>
+        <summary>What happens when the founder year ends?</summary>
+        <p>You choose. Stay on Pro at half price for as long as you stay subscribed, or move to the free plan. Nothing you wrote is ever deleted to make room; if you are over the free limits, new writes pause until you export, remove a node, or upgrade.</p>
+      </details>
+      <details>
+        <summary>Why “Boonyard”?</summary>
+        <p>The author's nickname is Jacoboon, and this began as a notebook kept in the backyards of his own projects. A yard is yours, and fenced. This one happens to remember everything.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<div class="closing">
+  <div class="wrap">
+    <h2>Give your AIs somewhere to <em>write it down.</em></h2>
+    <div class="cta">
+      <a class="btn primary" href="/app/signup" data-signup>Claim a founder seat <span aria-hidden="true">→</span></a>
+      <a class="btn ghost" href="https://github.com/Jacoboon/boonyard">Read the source</a>
+    </div>
+  </div>
+</div>
+
 </main>
+
+<footer class="site">
+  <div class="wrap">
+    <a href="https://github.com/Jacoboon/boonyard">github.com/Jacoboon/boonyard</a> · contact: <a href="mailto:hello@boonyard.com">hello@boonyard.com</a> · <a href="/app/terms">terms</a> · <a href="/app/privacy">privacy</a> · <a href="/app/login">sign in</a><br>
+    boonyardnn — built in the open, dogfooded first.
+  </div>
+</footer>
+
 <script>
   // The live founders counter (boonyard #113): one same-origin read, cached a minute at the app.
-  fetch("/app/founders.json").then(function (r) { return r.json(); }).then(function (f) {
-    var line = f.open > 0
-      ? f.taken + " of " + f.seats + " founder seats taken"
-      : "all " + f.seats + " founder seats taken";
-    document.getElementById("founders").textContent = line;
-    document.getElementById("founders-status").textContent = line;
-  }).catch(function () {
-    document.getElementById("founders").textContent = "founder seats: see the signup page";
-    document.getElementById("founders-status").textContent = "seats counted on the signup page";
-  });
+  // Nothing else on this page talks to a server, and nothing on it talks to anyone else's.
+  (function () {
+    var seats = document.getElementById("seats");
+    var line = document.getElementById("seats-line");
+    var pill = document.getElementById("pill-text");
+    function board(f) {
+      var html = "";
+      for (var i = 1; i <= f.seats; i++) {
+        html += '<li class="' + (i <= f.taken ? "taken" : "open") + '">' + (i < 10 ? "0" : "") + i + "</li>";
+      }
+      seats.innerHTML = html;
+    }
+    fetch("/app/founders.json").then(function (r) { return r.json(); }).then(function (f) {
+      board(f);
+      if (f.open > 0) {
+        line.innerHTML = "<b>" + f.taken + " of " + f.seats + "</b> founder seats taken · " + f.open + " open";
+        pill.textContent = f.open + " of " + f.seats + " founder seats left";
+      } else {
+        line.innerHTML = "<b>All " + f.seats + "</b> founder seats are taken. The free plan is open.";
+        pill.textContent = "founder seats are full";
+        document.querySelectorAll("[data-signup]").forEach(function (a) {
+          if (a.classList.contains("btn")) a.firstChild.textContent = "Create a free account ";
+        });
+      }
+    }).catch(function () {
+      line.textContent = "Seats are counted live on the signup page.";
+    });
+
+    // The wall appends when it comes into view. Without this script every entry is simply there.
+    var wall = document.getElementById("wall");
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!still && "IntersectionObserver" in window) {
+      wall.classList.add("armed");
+      var seen = new IntersectionObserver(function (hits) {
+        if (hits[0].isIntersecting) { wall.classList.add("live"); seen.disconnect(); }
+      }, { threshold: 0.25 });
+      seen.observe(wall);
+    }
+
+    var copy = document.getElementById("copy");
+    copy.addEventListener("click", function () {
+      var text = document.getElementById("pip").textContent;
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(function () {
+        copy.textContent = "copied";
+        setTimeout(function () { copy.textContent = "copy"; }, 1600);
+      });
+    });
+  })();
 </script>
 </body>
 </html>
