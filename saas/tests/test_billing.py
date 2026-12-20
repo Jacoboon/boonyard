@@ -984,6 +984,42 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("billing is off", out)
 
+    def test_a_bad_configuration_turns_billing_off_and_never_stops_the_app(self):
+        """The web app must come up without billing rather than not come up at all."""
+        from boonyardnn.cli import _billing_or_off
+
+        with TmpRoot() as tmp:
+            acc, reg = Accounts(tmp.root), Registry(tmp.root)
+            self.assertEqual(_billing_or_off(acc, reg, {}), (None, "off"))
+            half = {"STRIPE_API_KEY": "sk_test_x", "STRIPE_WEBHOOK_SECRET": "whsec_x"}
+            journal = io.StringIO()
+            with contextlib.redirect_stderr(journal):
+                billing, word = _billing_or_off(acc, reg, half)
+            self.assertIsNone(billing)
+            self.assertEqual(word, "OFF (misconfigured)")
+            self.assertIn("PRO_PRICE_ID_ANNUAL, PRO_PRICE_ID_MONTHLY", journal.getvalue())
+            self.assertNotIn("sk_test_x", journal.getvalue())  # the key is never printed
+            full = dict(
+                half,
+                PRO_PRICE_ID_MONTHLY="price_m",
+                PRO_PRICE_ID_ANNUAL="price_y",
+                BOONYARDNN_BILLING_ONLY="tester",
+            )
+            billing, word = _billing_or_off(acc, reg, full)
+            self.assertIsNotNone(billing)
+            self.assertEqual(word, "sandbox (open to tester)")
+            # ...while the command a deploy runs first treats the same mistake as an error
+            code, _out, err = self.run_cli_env(half, "--root", str(tmp.root), "billing", "status")
+            self.assertEqual(code, 2)
+            self.assertIn("is not", err)
+
+    def run_cli_env(self, env, *argv):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, env, clear=False):
+            return self.run_cli(*argv)
+
 
 if __name__ == "__main__":
     unittest.main()

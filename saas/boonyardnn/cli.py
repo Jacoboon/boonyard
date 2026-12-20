@@ -259,14 +259,14 @@ def cmd_serve_web(args) -> int:
     reg = _registry(args)
     acc = _accounts(args)
     mailer = mailer_from_env()
-    billing = billing_from_env(acc, reg, web_base=_web_base())
+    billing, billing_word = _billing_or_off(acc, reg)
     app = WebApp(reg, acc, mailer, web_base=_web_base(), mcp_base=_public_base(), billing=billing)
     founders = acc.founders()
     print(
         f"serving boonyardnn web {__version__} on {args.host}:{args.port}{PREFIX} -- "
         f"root {reg.root}, mail {type(mailer).__name__}, "
         f"founders {founders['taken']}/{founders['seats']}, "
-        f"billing {_billing_word(billing.config if billing else None)}, "
+        f"billing {billing_word}, "
         f"links {app.web_base}{PREFIX}, mcp {app.mcp_base}",
         flush=True,
     )
@@ -399,6 +399,25 @@ def _billing_word(config) -> str:
     mode = "sandbox" if config.sandbox else "LIVE"
     who = "everyone" if config.only is None else ",".join(sorted(config.only))
     return f"{mode} (open to {who})"
+
+
+def _billing_or_off(acc, reg, env=None):
+    """``(billing, a word for the banner)``. A bad billing configuration turns billing
+    OFF and says so loudly; it never stops the app.
+
+    Signup and the dashboard must not go down because a price id was mistyped. The
+    place a misconfiguration is an error is ``billing status``, which is what a deploy
+    runs before it restarts anything.
+
+    Example:
+        _billing_or_off(acc, reg, {})  # -> (None, "off")
+    """
+    try:
+        billing = billing_from_env(acc, reg, web_base=_web_base(), env=env)
+    except BillingError as exc:
+        print(f"boonyardnn: BILLING IS OFF, misconfigured: {exc}", file=sys.stderr, flush=True)
+        return None, "OFF (misconfigured)"
+    return billing, _billing_word(billing.config if billing else None)
 
 
 def cmd_billing(args) -> int:
