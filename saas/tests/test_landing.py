@@ -245,5 +245,39 @@ class SignupSeatBoardTests(WebTestCase):
         self.assertIn(b"The free plan is open", body)
 
 
+class TabIconTests(WebTestCase):
+    """The app's tab icon, and the one directive that lets a browser fetch it.
+
+    The app's policy was ``default-src 'none'``, which also blocks a favicon. Professor
+    left the call to the seat (boonyard #186) and the seat allowed same-origin images
+    and nothing wider. The whole header is pinned so the next loosening is a decision
+    somebody has to make in a test, not a string somebody edits.
+    """
+
+    CSP = (
+        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+        "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    )
+
+    def test_the_policy_is_exactly_this(self):
+        for path in ("/signup", "/login", "/privacy", "/terms", "/no-such-page"):
+            with self.subTest(path=path):
+                _status, headers, _body = self.web.get(path)
+                self.assertEqual(headers["Content-Security-Policy"], self.CSP)
+
+    def test_every_page_names_the_icon_and_the_icon_exists(self):
+        _status, _headers, body = self.web.get("/signup")
+        self.assertIn(b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">', body)
+        self.assertTrue((LANDING / "favicon.svg").is_file())
+
+    def test_the_pages_still_hold_no_image_of_their_own(self):
+        """``img-src 'self'`` is for the icon. An <img> in the app would be a new use."""
+        self.signed_in_user()
+        for path in ("/", "/signup", "/privacy"):
+            with self.subTest(path=path):
+                _status, _headers, body = self.web.get(path)
+                self.assertNotIn(b"<img", body)
+
+
 if __name__ == "__main__":
     unittest.main()

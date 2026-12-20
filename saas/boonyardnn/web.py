@@ -243,6 +243,7 @@ def _layout(title: str, body: str, *, nav: str = "") -> bytes:
         '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta name="color-scheme" content="dark">'
+        '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
         f"<title>{_esc(title)} · Boonyard</title><style>{_CSS}</style></head><body>"
         f'<header class="top"><div class="bar"><a class="brand" href="{PREFIX}/" '
         f'aria-label="Boonyard, your dashboard">{_MARK}boonyard</a>'
@@ -357,9 +358,12 @@ class WebApp:
             ("Referrer-Policy", "no-referrer"),
             ("X-Frame-Options", "DENY"),
             (
+                # img-src 'self' exists for one fetch: the tab icon, /favicon.svg, which
+                # nginx serves from landing/. The pages hold no <img>, and nothing a user
+                # writes is ever served as an image from this origin.
                 "Content-Security-Policy",
-                "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
-                "base-uri 'none'; frame-ancestors 'none'",
+                "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+                "form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
             ),
         ]
 
