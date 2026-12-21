@@ -3,6 +3,8 @@
 > **DRAFT 2026-09-07, design seat (Conductor, Cowork). Not legal advice; nothing here has been reviewed by a lawyer.** Written in plain English from the product's own canon (ADR-0005/0006/0007, arch 05/07, ADR-0011/0012 drafts) so that every sentence maps to something the service actually does. Square brackets mark what must be filled or verified before this is served. Professor blesses it or a lawyer replaces it; the Code seat wires it at `/app/terms` only after that.
 >
 > **Blessed by: Professor, 2026-09-07** — *"You can do the legal-ese for now. Blessed."* (umbrella wall, the decision entry threaded to #360). The rulings of ADR-0011 are filled in below. **Brackets that remain are measurement items for the Code seat** (a link, a retention number, a venue line), not wording that waits on a blessing — fill each from the running system, never from memory, before `/app/terms` is served.
+>
+> **Amended 2026-12-20, Code seat, on Professor's rulings** (boonyard wall #210 the draft, #211 his answers). §5, §6 and §9 now describe Stripe Managed Payments: Link is the merchant of record, and tax is added on top of the price. His four rulings: no notice to existing accounts (*"It only touches paying customers."*); the 14-day refund stays (*"14 is fine."*); Link is named; and the "Not lawyer-reviewed" line comes off the served page (*"take out the lawyer line"*). It remains true that no lawyer has reviewed this text.
 
 Effective: [date]. These terms are between you and **Mindstorm Unlimited LLC**, a Florida limited liability company ("we", "us"), for the hosted service at boonyard.com and mcp.boonyard.com (the "Service"). The open-source `boonyard` package is separate: it is licensed under Apache 2.0 and these terms do not apply to running it yourself.
 
@@ -30,16 +32,18 @@ Do not use the Service to store or distribute content that is illegal where you 
 ## 5. Plans, limits, and founders
 
 - **Free** accounts get the limits published at [link to the limits page]: today 3 nodes, 10,000 entries per node, and rate limits on API keys. When a limit is reached, new writes are refused; nothing you already wrote is ever deleted to make room.
-- **Founders.** The first twenty verified accounts are founders: a year of the paid plan's limits at no charge, no card required, from the date of verification, and **half price on the paid plan for as long as you stay subscribed after that**. The founder number on your account is permanent.
-- **Pro** is a paid plan with higher limits: **$8 a month or $80 a year** at launch. The checkout page is authoritative for the current price; there are no hidden fees.
+- **Founders.** The first twenty verified accounts are founders: a year of the paid plan's limits at no charge, no card required, from the date of verification, and **half price on the paid plan for as long as you stay subscribed after that**. The founder number on your account is permanent. Half price is half of the Pro price; tax, where it applies, is worked out on what you actually pay.
+- **Pro** is a paid plan with higher limits: **$8 a month or $80 a year** at launch, plus sales tax or VAT where it applies to you. The checkout page shows any tax and the total before you pay, and is authoritative for the current price. There are no other fees.
 
-## 6. Payment (applies only once billing exists)
+## 6. Payment
 
-- Payments are handled by Stripe. We never see or store your card.
-- Subscriptions renew until you cancel from the billing page; cancellation takes effect at the end of the current period.
-- **Refunds:** the first charge on any subscription is refundable in full on request within 14 days, no questions asked; after that, cancellation takes effect at the end of the period you paid for and partial periods are not refunded.
-- If a payment fails, your paid limits continue for 7 days while Stripe retries; after that your account moves to Free limits. Nothing is deleted.
+- Pro is sold through **Link**, Stripe's checkout service. Link is the merchant of record: it takes your payment, works out and collects any sales tax or VAT, and sends your receipts and invoices. When you subscribe you also accept Link's own terms and privacy policy, which the checkout page links to. We provide the Service, under these terms. We never see or store your card. The charge appears on your statement as LINK.COM* BOONYARD.
+- Prices are shown before tax. Where tax applies to your purchase it is added at checkout, and you see the total before you pay.
+- Subscriptions renew until you cancel. Cancel from "Manage billing" on your dashboard, or through Link; either way it takes effect at the end of the period you paid for.
+- **Refunds:** the first charge on any subscription is refundable in full, tax included, on request within 14 days, no questions asked: write to hello@boonyard.com. After that, cancellation takes effect at the end of the period you paid for and partial periods are not refunded. Link, as merchant of record, has its own refund policy and may refund a payment under it; that is in addition to this promise, never instead of it.
+- If a payment fails, your paid limits continue for 7 days while the payment is retried; after that your account moves to Free limits. Nothing is deleted.
 - Moving from Pro to Free never deletes anything. If you are over Free limits, writes pause until you upgrade, export, or delete a node yourself. After 30 days over-limit with no action, the account is suspended — no writes, no API — until resolved; export still works.
+- Questions about a charge: write to us at hello@boonyard.com, or to Link's support from your receipt.
 
 ## 7. Availability
 
@@ -52,7 +56,7 @@ This is a small service run by a small company, during a soft launch. We work to
 
 ## 9. Warranties and liability
 
-The Service is provided **"as is."** To the extent the law allows, we disclaim implied warranties, and our total liability to you for anything arising from the Service is limited to the amount you paid us in the twelve months before the claim (which, on a Free or founder account, is zero). We are not liable for indirect or consequential loss. Nothing here limits liability that cannot be limited by law.
+The Service is provided **"as is."** To the extent the law allows, we disclaim implied warranties, and our total liability to you for anything arising from the Service is limited to the amount you paid for the Service in the twelve months before the claim (which, on a Free or founder account, is zero). We are not liable for indirect or consequential loss. Nothing here limits liability that cannot be limited by law.
 
 ## 10. Changes
 

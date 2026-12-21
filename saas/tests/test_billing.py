@@ -124,7 +124,8 @@ class EntitlementTests(unittest.TestCase):
 
     def test_the_grace_is_the_one_the_terms_promise(self):
         self.assertEqual(PAYMENT_GRACE, timedelta(days=7))
-        self.assertIn("continue for 7 days while Stripe retries", TERMS_HTML)
+        # The sentence was reworded on 2026-12-20 (boonyard #210, #211); the 7 days did not move.
+        self.assertIn("continue for 7 days while the payment is retried", TERMS_HTML)
 
     def test_the_router_reads_the_mirror_and_only_compares_a_date(self):
         with TmpRoot() as tmp:

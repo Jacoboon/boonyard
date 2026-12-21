@@ -889,8 +889,9 @@ class WebApp:
             '<button type="submit" name="cycle" value="monthly">Billed monthly</button> '
             '<button type="submit" name="cycle" value="annual" class="quiet">'
             "Billed yearly</button></form>"
-            '<p class="muted" style="margin-top:.8rem">You pay on Stripe\'s page, which '
-            "shows the price before you do; we never see your card. Cancel any time: it "
+            '<p class="muted" style="margin-top:.8rem">You pay on a checkout page run by '
+            "Link, Stripe's checkout service, which is the seller of record and adds any "
+            "sales tax or VAT before you pay; we never see your card. Cancel any time: it "
             "takes effect at the end of the period you paid for. The first charge is "
             "refundable in full for 14 days.</p>"
         )

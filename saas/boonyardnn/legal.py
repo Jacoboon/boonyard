@@ -5,6 +5,11 @@ Hand-converted from ``docs/legal/TERMS_OF_SERVICE_DRAFT.md`` and
 H2 headings here are theirs, verbatim. Blessed by Professor 2026-09-07 (umbrella #361)
 as legal-ese-for-now, not lawyer-reviewed.
 
+Amended 2026-12-20 on Professor's rulings (boonyard #210, #211): the payment wording of
+Terms §5, §6 and §9 and Privacy §2, §5 and §6 now describes Stripe Managed Payments, where
+Link is the merchant of record and tax is added on top; and the "Not lawyer-reviewed" line
+came off the served Terms at his word. It is still true that no lawyer has reviewed them.
+
 Every square bracket in the drafts was a measurement, resolved here from the running
 system (CODE_ORDER_SOFT_LAUNCH_WAVE_0907 §4), and ``tests/test_legal.py`` greps the served
 bodies for ``[`` so an unresolved one can never ship. The at-rest sentences are the
@@ -20,10 +25,13 @@ from .upkeep import BUNDLE_RETIRE_WITHIN_DAYS, HEAT_RETENTION_DAYS
 EFFECTIVE = "2026-09-07"
 # The day the read-id retention on this page changed from 180 days to the figure above.
 HEAT_RETENTION_CHANGED = "2026-12-11"
+# The day the payment wording on both pages changed to describe Stripe Managed Payments.
+PAYMENT_TERMS_CHANGED = "2026-12-20"
 
 TERMS_HTML = f"""
-<p class="muted">Effective {EFFECTIVE}. Not lawyer-reviewed; written in plain English from
-what the service actually does.</p>
+<p class="muted">Effective {EFFECTIVE}. Written in plain English from what the service actually
+does. The payment terms in §5, §6 and §9 were updated on {PAYMENT_TERMS_CHANGED}, ahead of Pro
+going on sale; nothing about a free account changed.</p>
 <p>These terms are between you and <b>Mindstorm Unlimited LLC</b>, a Florida limited liability
 company ("we", "us"), for the hosted service at boonyard.com and mcp.boonyard.com (the
 "Service"). The open-source <code>boonyard</code> package is separate: it is licensed under
@@ -76,24 +84,36 @@ you already wrote is ever deleted to make room.</li>
 <li><b>Founders.</b> The first twenty verified accounts are founders: a year of the paid plan's
 limits at no charge, no card required, from the date of verification, and <b>half price on the
 paid plan for as long as you stay subscribed after that</b>. The founder number on your account
-is permanent.</li>
-<li><b>Pro</b> is a paid plan with higher limits: <b>$8 a month or $80 a year</b> at launch.
-The checkout page is authoritative for the current price; there are no hidden fees.</li>
+is permanent. Half price is half of the Pro price; tax, where it applies, is worked out on
+what you actually pay.</li>
+<li><b>Pro</b> is a paid plan with higher limits: <b>$8 a month or $80 a year</b> at launch,
+plus sales tax or VAT where it applies to you. The checkout page shows any tax and the total
+before you pay, and is authoritative for the current price. There are no other fees.</li>
 </ul>
 
-<h2>6. Payment (applies only once billing exists)</h2>
+<h2>6. Payment</h2>
 <ul>
-<li>Payments are handled by Stripe. We never see or store your card.</li>
-<li>Subscriptions renew until you cancel from the billing page; cancellation takes effect at
-the end of the current period.</li>
-<li><b>Refunds:</b> the first charge on any subscription is refundable in full on request
-within 14 days, no questions asked; after that, cancellation takes effect at the end of the
-period you paid for and partial periods are not refunded.</li>
-<li>If a payment fails, your paid limits continue for 7 days while Stripe retries; after that
-your account moves to Free limits. Nothing is deleted.</li>
+<li>Pro is sold through <b>Link</b>, Stripe's checkout service. Link is the merchant of
+record: it takes your payment, works out and collects any sales tax or VAT, and sends your
+receipts and invoices. When you subscribe you also accept Link's own terms and privacy policy,
+which the checkout page links to. We provide the Service, under these terms. We never see or
+store your card. The charge appears on your statement as LINK.COM* BOONYARD.</li>
+<li>Prices are shown before tax. Where tax applies to your purchase it is added at checkout,
+and you see the total before you pay.</li>
+<li>Subscriptions renew until you cancel. Cancel from "Manage billing" on your dashboard, or
+through Link; either way it takes effect at the end of the period you paid for.</li>
+<li><b>Refunds:</b> the first charge on any subscription is refundable in full, tax included,
+on request within 14 days, no questions asked: write to hello@boonyard.com. After that,
+cancellation takes effect at the end of the period you paid for and partial periods are not
+refunded. Link, as merchant of record, has its own refund policy and may refund a payment
+under it; that is in addition to this promise, never instead of it.</li>
+<li>If a payment fails, your paid limits continue for 7 days while the payment is retried;
+after that your account moves to Free limits. Nothing is deleted.</li>
 <li>Moving from Pro to Free never deletes anything. If you are over Free limits, writes pause
 until you upgrade, export, or delete a node yourself. After 30 days over-limit with no action,
 the account is suspended, with no writes and no API, until resolved; export still works.</li>
+<li>Questions about a charge: write to us at hello@boonyard.com, or to Link's support from
+your receipt.</li>
 </ul>
 
 <h2>7. Availability</h2>
@@ -114,8 +134,8 @@ working through the notice period.</li>
 <h2>9. Warranties and liability</h2>
 <p>The Service is provided <b>"as is."</b> To the extent the law allows, we disclaim implied
 warranties, and our total liability to you for anything arising from the Service is limited to
-the amount you paid us in the twelve months before the claim (which, on a Free or founder
-account, is zero). We are not liable for indirect or consequential loss. Nothing here limits
+the amount you paid for the Service in the twelve months before the claim (which, on a Free or
+founder account, is zero). We are not liable for indirect or consequential loss. Nothing here limits
 liability that cannot be limited by law.</p>
 
 <h2>10. Changes</h2>
@@ -134,7 +154,9 @@ PRIVACY_HTML = f"""
 today. The at-rest sentences were updated on 2026-09-08, when encrypted storage went live and
 was verified: they now describe more protection than they did, not less. The read-id row in
 the table below was updated on {HEAT_RETENTION_CHANGED}: those rows are now folded into counts
-after {HEAT_RETENTION_DAYS} days, where it was 180 before.</p>
+after {HEAT_RETENTION_DAYS} days, where it was 180 before. The two payment rows in §2 and the
+payment sentences in §5 and §6 were added on {PAYMENT_TERMS_CHANGED}, ahead of Pro going on
+sale: they say what happens if you pay, and nothing about a free account changed.</p>
 <p>This policy covers the hosted service at boonyard.com and mcp.boonyard.com, run by
 <b>Mindstorm Unlimited LLC</b> (Florida, USA). The open-source package phones home to nothing
 and collects nothing; this policy is about the hosted service only.</p>
@@ -177,11 +199,18 @@ text, never the arguments</td></tr>
 <td>to power your own "unread" and "arc" views</td>
 <td>rolled up to counts after {HEAT_RETENTION_DAYS} days; ids only, never content or
 query</td></tr>
+<tr><td>If you pay: two Stripe ids (your customer and your subscription), the date your paid
+plan runs to, and whether it renews</td><td>to know which plan to give you</td>
+<td>until your account is closed; the ids mean nothing outside Stripe</td></tr>
+<tr><td>If you pay: the id and kind of each payment notice Stripe sends us</td>
+<td>so a notice delivered twice is acted on once</td>
+<td>kept; an id and a kind only, never an amount, a name or a card</td></tr>
 <tr><td>The count of founder seats taken</td><td>shown publicly on the site</td>
 <td>a number only; never names or emails</td></tr>
 </table>
-<p>We do not store: payment cards (Stripe holds them if you ever pay), analytics identifiers,
-advertising identifiers, or anything from a tracking pixel. There are none.</p>
+<p>We do not store: payment cards or billing addresses (Link and Stripe hold them if you pay;
+§6 says what they show us), analytics identifiers, advertising identifiers, or anything from a
+tracking pixel. There are none.</p>
 
 <h2>3. Cookies</h2>
 <p>One cookie, <code>bnys</code>, when you are signed in. It is HttpOnly, Secure, and SameSite;
@@ -204,14 +233,21 @@ an abuse report, or a lawful legal demand (§8).</li>
 <p>We send mail from hello@boonyard.com only for: verifying your address, signing you in,
 telling you something about your account (a limit reached, a founder year ending, a change to
 these terms), and answering mail you sent us. No newsletters unless you ask for one. Security
-reports go to security@boonyard.com.</p>
+reports go to security@boonyard.com. If you pay for a plan, your receipts, invoices and renewal
+or trial-ending notices come from Link, not from us.</p>
 
 <h2>6. Where your data lives, and who we rely on</h2>
 <p>Your node lives on a server we rent from <b>DigitalOcean</b> (USA). Traffic reaches it
 through <b>Cloudflare</b>, which terminates HTTPS at its edge; like every site Cloudflare
 fronts, it sees your requests in plaintext for the instant it takes to forward them. Our email
-is sent through <b>AgentMail</b>. If you ever pay, <b>Stripe</b> handles the card. Those four are
-the only third parties that touch anything of yours, and each sees only what its job needs.</p>
+is sent through <b>AgentMail</b>. If you pay, the sale is made by <b>Link</b>, the checkout
+service of <b>Stripe</b>, as merchant of record. To charge you and work out tax, Link and
+Stripe collect your name, billing address, email and card, under their own privacy policies.
+In our Stripe account we can see that you paid, your name, email and billing address, the last
+four digits of the card, and the internet address you paid from; never the full card. We look
+at those only to give you the plan you paid for and to answer you about a charge. Our own
+server keeps only what §2 lists. Those four, counting Stripe and Link as one, are the only
+third parties that touch anything of yours, and each sees only what its job needs.</p>
 <p><b>Encryption.</b> Everything between you and the server is encrypted in transit.
 At rest, your node lives on an encrypted volume, and every nightly backup is encrypted
 before it is written, with a key that is not kept on the server. Your files are readable
@@ -259,7 +295,7 @@ TERMS_H2 = [
     "3. Your nodes and your entries",
     "4. Acceptable use",
     "5. Plans, limits, and founders",
-    "6. Payment (applies only once billing exists)",
+    "6. Payment",
     "7. Availability",
     "8. Ending things",
     "9. Warranties and liability",

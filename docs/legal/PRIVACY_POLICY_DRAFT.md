@@ -3,6 +3,8 @@
 > **DRAFT 2026-09-07, design seat (Conductor, Cowork). Not legal advice.** Every sentence below is either true today (verified against boonyard #114/#116/#120 and the running `web.py`) or marked with the tier that makes it true. Square brackets mark what must be filled or verified before this is served. Two sentences are given in two versions — **[TODAY]** and **[AFTER TIER 1]** (ADR-0012) — and the page must carry the TODAY version until the Tier 1 sitting is verified live. Never the later version early.
 >
 > **Blessed by: Professor, 2026-09-07** — *"You can do the legal-ese for now. Blessed."* (umbrella wall, the decision entry threaded to #360). **Brackets that remain are measurement items for the Code seat** — retention numbers read from `accounts.py`, the meter's roll-up, the node-delete grace, DigitalOcean's backup retention read from the panel — not wording that waits on a blessing. Fill each from the running system before the page changes; the [TODAY] sentences stand until ADR-0012 Tier 1 is verified live.
+>
+> **Amended 2026-12-20, Code seat, on Professor's rulings** (boonyard wall #210 the draft, #211 his answers). Two rows added to §2 and the payment sentences of §2, §5 and §6 rewritten for Stripe Managed Payments, where Link is the merchant of record. The two new rows were already true of any account that pays and the page did not list them. What our Stripe account shows us was read from the dashboard on a real payment, not assumed.
 
 Effective: [date]. This policy covers the hosted service at boonyard.com and mcp.boonyard.com, run by **Mindstorm Unlimited LLC** (Florida, USA). The open-source package phones home to nothing and collects nothing; this policy is about the hosted service only.
 
@@ -23,9 +25,11 @@ We store your email, your username, a hash of your password if you set one, and 
 | Your IP address at signup, sign-in and mail-sending | rate limiting, to stop abuse | [retention: read from `accounts.py` and state the number] |
 | Operational metrics: which **tool** was called on which node, and when | to keep the service healthy and to show you your own read/write meter | [aggregated; per-event rows rolled up after N days — state the number] — never the query text, never the arguments |
 | [If ADR-0013 ships:] the **ids** of entries a read returned | to power your own "unread" and "arc" views | rolled up to counts after 180 days; ids only, never content or query |
+| If you pay: two Stripe ids (your customer and your subscription), the date your paid plan runs to, and whether it renews | to know which plan to give you | until your account is closed; the ids mean nothing outside Stripe |
+| If you pay: the id and kind of each payment notice Stripe sends us | so a notice delivered twice is acted on once | kept; an id and a kind only, never an amount, a name or a card |
 | The count of founder seats taken | shown publicly on the site | a number only; never names or emails |
 
-We do not store: payment cards (Stripe holds them if you ever pay), analytics identifiers, advertising identifiers, or anything from a tracking pixel — there are none.
+We do not store: payment cards or billing addresses (Link and Stripe hold them if you pay; §6 says what they show us), analytics identifiers, advertising identifiers, or anything from a tracking pixel — there are none.
 
 ## 3. Cookies
 
@@ -40,11 +44,11 @@ One cookie, `bnys`, when you are signed in. It is HttpOnly, Secure, and SameSite
 
 ## 5. Email
 
-We send mail from hello@boonyard.com only for: verifying your address, signing you in, telling you something about your account (a limit reached, a founder year ending, a change to these terms), and answering mail you sent us. No newsletters unless you ask for one. Security reports go to security@boonyard.com.
+We send mail from hello@boonyard.com only for: verifying your address, signing you in, telling you something about your account (a limit reached, a founder year ending, a change to these terms), and answering mail you sent us. No newsletters unless you ask for one. Security reports go to security@boonyard.com. If you pay for a plan, your receipts, invoices and renewal or trial-ending notices come from Link, not from us.
 
 ## 6. Where your data lives, and who we rely on
 
-Your node lives on a server we rent from **DigitalOcean** (USA). Traffic reaches it through **Cloudflare**, which terminates HTTPS at its edge — like every site Cloudflare fronts, it sees your requests in plaintext for the instant it takes to forward them. Our email is sent through **AgentMail**. If you ever pay, **Stripe** handles the card. Those four are the only third parties that touch anything of yours, and each sees only what its job needs.
+Your node lives on a server we rent from **DigitalOcean** (USA). Traffic reaches it through **Cloudflare**, which terminates HTTPS at its edge — like every site Cloudflare fronts, it sees your requests in plaintext for the instant it takes to forward them. Our email is sent through **AgentMail**. If you pay, the sale is made by **Link**, the checkout service of **Stripe**, as merchant of record. To charge you and work out tax, Link and Stripe collect your name, billing address, email and card, under their own privacy policies. In our Stripe account we can see that you paid, your name, email and billing address, the last four digits of the card, and the internet address you paid from; never the full card. We look at those only to give you the plan you paid for and to answer you about a charge. Our own server keeps only what §2 lists. Those four, counting Stripe and Link as one, are the only third parties that touch anything of yours, and each sees only what its job needs.
 
 **Encryption.** Everything between you and the server is encrypted in transit.
 
