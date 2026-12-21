@@ -52,6 +52,10 @@ reconcile` for the nightly. It is off until `STRIPE_API_KEY` is set, together wi
 `STRIPE_WEBHOOK_SECRET`, `PRO_PRICE_ID_MONTHLY`, `PRO_PRICE_ID_ANNUAL` and (for the
 founders' rate) `FOUNDER_COUPON_ID`. A sandbox key also needs
 `BOONYARDNN_BILLING_ONLY=<slug,slug>`, so a public server cannot sell Pro for a test card.
+`STRIPE_MANAGED_PAYMENTS=1` sells through Stripe Managed Payments instead: Stripe is the
+merchant of record and works out, collects and owes the sales tax and VAT. It is off
+unless set, it is one parameter on the Checkout session, and the Pro product must carry
+an eligible tax code in Stripe before it is switched on.
 `python -m boonyardnn billing mirror` needs no key: it writes every account's current
 tier into the registry, which is how the router learns that a founder's year has ended.
 

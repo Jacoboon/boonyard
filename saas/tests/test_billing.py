@@ -351,6 +351,18 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(allowed.sandbox)
         self.assertEqual(allowed.only, frozenset({"jacoboon", "mike-jones"}))
 
+    def test_managed_payments_is_off_unless_set_and_a_misspelt_switch_is_an_error(self):
+        self.assertFalse(config_from_env(self.FULL).managed_payments)
+        for word in ("1", "true", "YES", " on "):
+            cfg = config_from_env(dict(self.FULL, STRIPE_MANAGED_PAYMENTS=word))
+            self.assertTrue(cfg.managed_payments, word)
+        for word in ("0", "false", "No", "off", ""):
+            cfg = config_from_env(dict(self.FULL, STRIPE_MANAGED_PAYMENTS=word))
+            self.assertFalse(cfg.managed_payments, word)
+        with self.assertRaises(BillingError) as caught:
+            config_from_env(dict(self.FULL, STRIPE_MANAGED_PAYMENTS="maybe"))
+        self.assertIn("STRIPE_MANAGED_PAYMENTS", str(caught.exception))
+
     def test_only_two_cycles_exist(self):
         cfg = config_from_env(self.FULL)
         self.assertEqual(
@@ -616,6 +628,7 @@ class CheckoutTests(BillingCase):
         self.assertNotIn("customer", sent)
         self.assertNotIn("discounts[0][coupon]", sent)
         self.assertNotIn("subscription_data[trial_end]", sent)
+        self.assertNotIn("managed_payments[enabled]", sent)  # off unless configured
         self.assertTrue(
             sent["success_url"].endswith("/app/billing/done?session_id={CHECKOUT_SESSION_ID}")
         )
@@ -623,6 +636,53 @@ class CheckoutTests(BillingCase):
         seen = self.stripe.headers[0]
         self.assertEqual(seen["Authorization"], "Bearer rk_test_x")
         self.assertEqual(seen["Stripe-Version"], billing_mod.STRIPE_VERSION)
+
+    # What Stripe's own setup page lists under "Remove from code" for Managed Payments
+    # (read 2026-12-20), as form-key prefixes. Billing sends none of them today; this
+    # keeps it that way.
+    NOT_WITH_MANAGED_PAYMENTS = (
+        "automatic_tax",
+        "tax_id_collection",
+        "adaptive_pricing",
+        "payment_method_",
+        "saved_payment_method_options",
+        "customer_update",
+        "shipping_",
+        "custom_text",
+        "invoice_creation",
+        "subscription_data[default_tax_rates]",
+        "subscription_data[application_fee_percent]",
+        "subscription_data[on_behalf_of]",
+        "subscription_data[transfer_data]",
+        "subscription_data[invoice_settings]",
+    )
+
+    def managed(self):
+        self.billing.config = BillingConfig(**{**self.config.__dict__, "managed_payments": True})
+
+    def test_managed_payments_adds_one_parameter_and_changes_nothing_else(self):
+        self.join()
+        self.assertEqual(self.checkout()[0], 200)
+        self.managed()
+        self.assertEqual(self.checkout()[0], 200)
+        plain, managed = (sent for _m, _p, sent in self.stripe.calls)
+        self.assertEqual(managed["managed_payments[enabled]"], "true")
+        self.assertEqual(
+            {k: v for k, v in managed.items() if k != "managed_payments[enabled]"}, plain
+        )
+        for prefix in self.NOT_WITH_MANAGED_PAYMENTS:
+            self.assertFalse([k for k in managed if k.startswith(prefix)], prefix)
+
+    def test_a_managed_checkout_survives_a_customer_stripe_no_longer_has(self):
+        account = self.join()
+        self.acc.set_stripe_customer(account.account_id, "cus_old")
+        self.stripe.gone_customers.add("cus_old")
+        self.managed()
+        self.assertEqual(self.checkout()[0], 200)
+        first, second = (sent for _m, _p, sent in self.stripe.calls)
+        self.assertEqual(first["managed_payments[enabled]"], "true")
+        self.assertEqual(second["managed_payments[enabled]"], "true")
+        self.assertEqual(second["customer_email"], "alice@example.test")
 
     def test_when_stripe_is_down_the_page_says_so_and_nothing_changes(self):
         self.join()
@@ -775,6 +835,18 @@ class FounderTests(BillingCase):
         self.sign_in("alice")
         self.assertEqual(self.checkout()[0], 200)
         sent = self.stripe.calls[0][2]
+        self.assertEqual(sent["discounts[0][coupon]"], "FOUNDER50")
+        year_ends = datetime.fromisoformat(founder.founder_until)
+        self.assertEqual(sent["subscription_data[trial_end]"], str(int(year_ends.timestamp())))
+
+    def test_a_founder_s_managed_checkout_still_carries_the_coupon_and_the_wait(self):
+        founder = self.join()
+        self.now = T0 + timedelta(days=350)
+        self.sign_in("alice")
+        self.billing.config = BillingConfig(**{**self.config.__dict__, "managed_payments": True})
+        self.assertEqual(self.checkout()[0], 200)
+        sent = self.stripe.calls[0][2]
+        self.assertEqual(sent["managed_payments[enabled]"], "true")
         self.assertEqual(sent["discounts[0][coupon]"], "FOUNDER50")
         year_ends = datetime.fromisoformat(founder.founder_until)
         self.assertEqual(sent["subscription_data[trial_end]"], str(int(year_ends.timestamp())))
@@ -1095,6 +1167,19 @@ class CliTests(unittest.TestCase):
             billing, word = _billing_or_off(acc, reg, full)
             self.assertIsNotNone(billing)
             self.assertEqual(word, "sandbox (open to tester)")
+            # `billing status` says in words who the seller is, so nobody has to guess
+            root = str(tmp.root)
+            code, out, _err = self.run_cli_env(full, "--root", root, "billing", "status")
+            self.assertEqual(code, 0)
+            self.assertIn("managed payments off: we are the seller", out)
+            managed = dict(full, STRIPE_MANAGED_PAYMENTS="1")
+            code, out, _err = self.run_cli_env(managed, "--root", root, "billing", "status")
+            self.assertEqual(code, 0)
+            self.assertIn("managed payments ON: Stripe sells as merchant of record", out)
+            wrong = dict(full, STRIPE_MANAGED_PAYMENTS="maybe")
+            code, _out, err = self.run_cli_env(wrong, "--root", root, "billing", "status")
+            self.assertEqual(code, 2)
+            self.assertIn("STRIPE_MANAGED_PAYMENTS", err)
             # ...while the command a deploy runs first treats the same mistake as an error
             code, _out, err = self.run_cli_env(half, "--root", str(tmp.root), "billing", "status")
             self.assertEqual(code, 2)

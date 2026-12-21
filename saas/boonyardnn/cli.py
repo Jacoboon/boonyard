@@ -430,6 +430,12 @@ def cmd_billing(args) -> int:
             print(f"  monthly price {config.price_monthly}, annual price {config.price_annual}")
             print(f"  founders' coupon {config.founder_coupon or '(none set)'}")
             print(f"  api version {config.api_version}")
+            sold_by = (
+                "ON: Stripe sells as merchant of record and owes the tax"
+                if config.managed_payments
+                else "off: we are the seller, and no tax is collected"
+            )
+            print(f"  managed payments {sold_by}")
         print(f"  accounts holding a subscription: {len(acc.list_subscribed())}")
         return EXIT_OK
     if args.billing_cmd == "mirror":

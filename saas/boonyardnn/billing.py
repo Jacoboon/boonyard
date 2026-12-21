@@ -26,6 +26,11 @@ Configuration (environment; ADR-0011 §8 names the first three)::
     STRIPE_API_KEY                              a restricted key
     STRIPE_WEBHOOK_SECRET                       the endpoint's signing secret (whsec_…)
     BOONYARDNN_BILLING_ONLY                     optional: comma-separated slugs who may buy
+    STRIPE_MANAGED_PAYMENTS                     optional: 1 = sell through Stripe Managed
+                                                Payments (Stripe is the merchant of record
+                                                and owes the sales tax and VAT). Off unless
+                                                set. The Pro product needs an eligible tax
+                                                code in Stripe first.
 
 Nothing here logs a key, a signature, an email or a payload.
 """
@@ -68,6 +73,9 @@ HANDLED_EVENTS = frozenset(
     }
 )
 _ID_RE = re.compile(r"^[A-Za-z0-9_]{1,255}$")
+# A switch someone misspelt must not silently mean "off" (or "on"): tax is at stake.
+_SWITCH_ON = frozenset({"1", "true", "yes", "on"})
+_SWITCH_OFF = frozenset({"", "0", "false", "no", "off"})
 
 
 class BillingError(RuntimeError):
@@ -116,6 +124,9 @@ class BillingConfig:
     only: frozenset[str] | None = None  # slugs who may buy; None = everyone
     api_base: str = STRIPE_API
     api_version: str = STRIPE_VERSION
+    # Stripe Managed Payments: Stripe sells as merchant of record. One parameter on the
+    # Checkout session; subscriptions made without it cannot be converted afterwards.
+    managed_payments: bool = False
 
     def price_for(self, cycle: str) -> str:
         """The price id for ``"monthly"`` or ``"annual"``; anything else is refused."""
@@ -154,6 +165,9 @@ def config_from_env(env=None) -> BillingConfig | None:
         raise BillingError(f"STRIPE_API_KEY is set but {', '.join(missing)} is not")
     only_raw = (env.get("BOONYARDNN_BILLING_ONLY") or "").strip()
     only = frozenset(s.strip() for s in only_raw.split(",") if s.strip()) or None
+    managed_raw = (env.get("STRIPE_MANAGED_PAYMENTS") or "").strip().lower()
+    if managed_raw not in _SWITCH_ON | _SWITCH_OFF:
+        raise BillingError("STRIPE_MANAGED_PAYMENTS must be 1 or 0 (or true/false, yes/no)")
     config = BillingConfig(
         api_key=key,
         webhook_secret=need["STRIPE_WEBHOOK_SECRET"],
@@ -163,6 +177,7 @@ def config_from_env(env=None) -> BillingConfig | None:
         only=only,
         api_base=(env.get("STRIPE_API_BASE") or STRIPE_API).rstrip("/"),
         api_version=(env.get("STRIPE_API_VERSION") or STRIPE_VERSION).strip(),
+        managed_payments=managed_raw in _SWITCH_ON,
     )
     if config.sandbox and config.only is None:
         raise BillingError(
@@ -482,6 +497,11 @@ class Billing:
             "client_reference_id": account.account_id,
             "subscription_data[metadata][account_id]": account.account_id,
         }
+        if self.config.managed_payments:
+            # Stripe sells this one as merchant of record: it works out, collects and
+            # owes the tax. Nothing else in this request changes; none of the parameters
+            # Stripe forbids alongside it (automatic_tax, payment_method_types, …) is here.
+            params["managed_payments[enabled]"] = "true"
         if account.stripe_customer_id:
             params["customer"] = account.stripe_customer_id
         else:
