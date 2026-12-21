@@ -372,6 +372,8 @@ class FakeStripe:
         self.sessions: dict[str, dict] = {}
         self.subscriptions: dict[str, dict] = {}
         self.down = False
+        self.gone_customers: set[str] = set()  # ids Stripe "no longer has"
+        self.gone_prices: set[str] = set()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -416,6 +418,20 @@ class FakeStripe:
     def respond(self, method, path, params):
         missing = (404, {"error": {"type": "invalid_request_error", "code": "resource_missing"}})
         if (method, path) == ("POST", "/v1/checkout/sessions"):
+            # Stripe's own shape for an id it does not have: 400, and the parameter named.
+            for param, gone in (
+                ("customer", self.gone_customers),
+                ("line_items[0][price]", self.gone_prices),
+            ):
+                if params.get(param) in gone:
+                    return 400, {
+                        "error": {
+                            "type": "invalid_request_error",
+                            "code": "resource_missing",
+                            "param": param,
+                            "message": f"No such {param}: '{params[param]}'",
+                        }
+                    }
             sid = f"cs_test_{len(self.sessions) + 1}"
             self.sessions[sid] = {
                 "id": sid,
@@ -616,6 +632,77 @@ class CheckoutTests(BillingCase):
         self.assertEqual(status, 503)
         self.assertIn(b"Nothing was charged", body)
         self.assertEqual(self.acc.get_by_slug("alice").plan, "free")
+
+    def test_a_refusal_from_stripe_carries_its_status_code_and_parameter(self):
+        client = StripeClient("rk_test_x", base_url=self.stripe.base)
+        with self.assertRaises(BillingError) as missing:
+            client.get("/v1/subscriptions/sub_nope")
+        self.assertEqual(str(missing.exception), "Stripe answered 404 (resource_missing)")
+        self.assertEqual(
+            (missing.exception.status, missing.exception.code, missing.exception.param),
+            (404, "resource_missing", None),
+        )
+        self.stripe.gone_customers.add("cus_old")
+        with self.assertRaises(BillingError) as gone:
+            client.post("/v1/checkout/sessions", {"customer": "cus_old"})
+        self.assertEqual(
+            (gone.exception.status, gone.exception.code, gone.exception.param),
+            (400, "resource_missing", "customer"),
+        )
+        self.assertNotIn("cus_old", str(gone.exception))  # ids stay in Stripe's log
+        plain = BillingError("an unknown billing cycle")
+        self.assertEqual((plain.status, plain.code, plain.param), (None, None, None))
+
+    def test_a_customer_stripe_no_longer_has_starts_again_by_email(self):
+        account = self.join()
+        self.acc.set_stripe_customer(account.account_id, "cus_old")
+        self.stripe.gone_customers.add("cus_old")
+        status, _h, body = self.checkout()
+        self.assertEqual(status, 200)
+        self.assertIn(b"https://checkout.stripe.test/c/cs_test_1", body)
+        first, second = (sent for _m, _p, sent in self.stripe.calls)
+        self.assertEqual(first["customer"], "cus_old")
+        self.assertNotIn("customer_email", first)
+        self.assertNotIn("customer", second)
+        self.assertEqual(second["customer_email"], "alice@example.test")
+        # everything else about the session is the same request
+        for key in ("mode", "line_items[0][price]", "client_reference_id", "success_url"):
+            self.assertEqual(first[key], second[key])
+        # nothing is forgotten until someone actually pays
+        self.assertEqual(self.acc.get(account.account_id).stripe_customer_id, "cus_old")
+        self.stripe.pay("cs_test_1", customer="cus_new", end=T0 + timedelta(days=30))
+        self.web.get("/billing/done?session_id=cs_test_1")
+        after = self.acc.get(account.account_id)
+        self.assertEqual((after.plan, after.stripe_customer_id), ("pro", "cus_new"))
+
+    def test_a_customer_stripe_still_has_is_reused_in_one_call(self):
+        account = self.join()
+        self.acc.set_stripe_customer(account.account_id, "cus_kept")
+        self.assertEqual(self.checkout()[0], 200)
+        ((_m, _p, sent),) = self.stripe.calls
+        self.assertEqual(sent["customer"], "cus_kept")
+        self.assertNotIn("customer_email", sent)
+
+    def test_a_missing_price_is_still_a_failure_and_is_not_retried(self):
+        account = self.join()
+        self.acc.set_stripe_customer(account.account_id, "cus_kept")
+        self.stripe.gone_prices.add("price_m")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            status, _h, body = self.checkout()
+        self.assertEqual(status, 503)
+        self.assertIn(b"Nothing was charged", body)
+        self.assertEqual(len(self.stripe.calls), 1)
+        self.assertIn("Stripe answered 400 (resource_missing)", said.getvalue())
+
+    def test_when_the_second_try_fails_too_the_page_says_so(self):
+        account = self.join()
+        self.acc.set_stripe_customer(account.account_id, "cus_old")
+        self.stripe.gone_customers.add("cus_old")
+        self.stripe.gone_prices.add("price_m")  # checked after the customer
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.checkout()[0], 503)
+        self.assertEqual(len(self.stripe.calls), 2)
+        self.assertEqual(self.acc.get(account.account_id).plan, "free")
 
     def test_coming_back_from_checkout_records_the_plan_at_once(self):
         account = self.join()

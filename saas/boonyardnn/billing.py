@@ -72,7 +72,28 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_]{1,255}$")
 
 class BillingError(RuntimeError):
     """Billing could not do what was asked: Stripe refused, the network failed, or the
-    request made no sense (an unknown billing cycle, an account with no customer)."""
+    request made no sense (an unknown billing cycle, an account with no customer).
+
+    When Stripe itself refused, ``status`` is its HTTP status, ``code`` its error code
+    and ``param`` the request parameter it objected to; otherwise all three are None.
+
+    Example:
+        BillingError("Stripe answered 404 (resource_missing)", status=404,
+                     code="resource_missing").code  # -> "resource_missing"
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        code: str | None = None,
+        param: str | None = None,
+    ):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.param = param
 
 
 class SignatureError(BillingError):
@@ -203,12 +224,17 @@ class StripeClient:
         except urllib.error.HTTPError as err:
             # Stripe's own error code or type is safe to repeat and enough to act on; its
             # message can carry ids and is left in Stripe's request log, where it belongs.
+            code = param = None
             try:
                 detail = json.loads(err.read().decode("utf-8")).get("error") or {}
                 what = detail.get("code") or detail.get("type") or "error"
+                code = detail.get("code") if isinstance(detail.get("code"), str) else None
+                param = detail.get("param") if isinstance(detail.get("param"), str) else None
             except Exception:  # noqa: BLE001 — an unreadable error body is still an error
                 what = "error"
-            raise BillingError(f"Stripe answered {err.code} ({what})") from None
+            raise BillingError(
+                f"Stripe answered {err.code} ({what})", status=err.code, code=code, param=param
+            ) from None
         except Exception as err:  # noqa: BLE001 — the mailer's lesson: timeouts are not URLError
             raise BillingError(f"Stripe unreachable: {type(err).__name__}") from None
 
@@ -339,6 +365,14 @@ def _invoice_subscription(invoice: dict) -> str | None:
     return str(found) if found else None
 
 
+def _customer_unknown(exc: BillingError) -> bool:
+    """Whether Stripe refused a request because it has no such customer.
+
+    Only that. A missing price or coupon is a misconfiguration and must stay a failure.
+    """
+    return exc.code == "resource_missing" and exc.param == "customer"
+
+
 def mirror_entitlement(registry: Registry, account: Account, now: datetime) -> None:
     """Write what ``account`` gets right now into the registry, for the router to read.
 
@@ -458,7 +492,18 @@ class Billing:
             year_ends = datetime.fromisoformat(account.founder_until)
             if year_ends - self.accounts.now() >= TRIAL_MIN_LEAD:
                 params["subscription_data[trial_end]"] = str(int(year_ends.timestamp()))
-        url = self.client.post("/v1/checkout/sessions", params).get("url")
+        try:
+            session = self.client.post("/v1/checkout/sessions", params)
+        except BillingError as exc:
+            if "customer" not in params or not _customer_unknown(exc):
+                raise
+            # Stripe no longer has the customer we remembered: it was deleted there, or
+            # made under another key. Start again by email. Nothing is forgotten here;
+            # whoever pays becomes the account's customer when the checkout completes.
+            del params["customer"]
+            params["customer_email"] = account.email
+            session = self.client.post("/v1/checkout/sessions", params)
+        url = session.get("url")
         if not url:
             raise BillingError("Stripe returned a checkout session with no url")
         return str(url)
