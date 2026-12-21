@@ -211,9 +211,26 @@ class TheOfferIsTheOneTheAppEnforcesTests(unittest.TestCase):
         self.assertIn("half price", TERMS_HTML)
         self.assertIn("Half price after that", self.prose)
 
-    def test_pro_is_not_offered_for_sale_before_billing_exists(self):
-        """ADR-0011 is decided and unbuilt. Until a checkout exists the page says so."""
-        self.assertIn("Not on sale yet.", self.prose)
+    def test_pro_is_on_sale_and_the_page_says_how_paying_works(self):
+        """Billing opened to everyone on 2026-12-20 (boonyard #213). Until then this test
+        held the page to "Not on sale yet."; now it holds the page to what paying is.
+
+        Every claim about paying is one the Terms make too: the seller, the statement
+        text, that tax is added, and the 14-day refund.
+        """
+        self.assertNotIn("Not on sale yet.", self.prose)
+        self.assertIn("Cancel any time.", self.prose)
+        self.assertIn("Prices are before tax; the checkout shows the total.", self.prose)
+        self.assertIn("How does paying work?", self.prose)
+        self.assertIn("Link is the seller of record", self.prose)
+        terms = " ".join(TERMS_HTML.split())
+        self.assertIn("Link is the merchant of record", terms)
+        self.assertIn("LINK.COM* BOONYARD", self.prose)
+        self.assertIn("LINK.COM* BOONYARD", terms)
+        self.assertIn("refundable in full for 14 days", self.prose)
+        self.assertIn("on request within 14 days", terms)
+        self.assertIn("We never see your card.", self.prose)
+        self.assertIn("We never see or store your card.", terms)
 
 
 class SignupSeatBoardTests(WebTestCase):
